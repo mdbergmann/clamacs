@@ -591,6 +591,17 @@ a pick of the item with that label, answering \"\" or MISSING."
 About window: the MUI and TextEditor.mcc versions.")
   (:method ((editor editor)) '()))
 
+(defun about-runtime-line ()
+  "The first line of what the editor runs on: the Lisp this very editor
+is running in, by name and version (`AmiLisp 0.13.0') -- asked when About
+is shown, since a FASL or a heap image may be older than the binary."
+  (format nil "~A ~A" (lisp-implementation-type) (lisp-implementation-version)))
+
+(defun about-running-on-lines (editor)
+  "The lines of About's `Running on' group but the connection's: the
+editor's own Lisp, then the frontend's toolkit lines."
+  (cons (about-runtime-line) (editor-toolkit-lines editor)))
+
 (defun about-amilisp-line (editor)
   "The connection's line of About: the amilisp's version once asked, else
 its port, else `not connected'."
@@ -603,11 +614,12 @@ its port, else `not connected'."
 
 (defun about-text (editor)
   "About as one text, for a requester: the name and version, the tagline,
-the copyright and the licence, then what it runs on and the connection."
+the copyright and the licence, then what it runs on -- its own Lisp
+first -- and the connection."
   (format nil "clamacs ~A~%~A~%~%~A~%~A~%~%~{~A~%~}~A"
           *clamacs-version* *clamacs-tagline*
           *clamacs-copyright* *clamacs-license*
-          (editor-toolkit-lines editor)
+          (about-running-on-lines editor)
           (about-amilisp-line editor)))
 
 (defgeneric editor-show-about (editor doc)

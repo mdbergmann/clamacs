@@ -1108,8 +1108,9 @@ On macOS the menus are on the screen's menu bar, with the usual
 application menu (Cmd-Q asks the editor to quit, as File > Quit does);
 `CLAMACS_HOST_MENU=page` in the environment keeps them in the
 window instead.  On Linux a bar at the top of the window draws the same
-menus.  About shows the version, the licence, the toolkit (webview,
-WebKit) and the amilisp connected; Help > Common Lisp HyperSpec opens
+menus.  About shows the version, the licence, the AmiLisp
+the editor runs on, the toolkit (webview, WebKit) and the amilisp
+connected; Help > Common Lisp HyperSpec opens
 the system's browser.
 
 ### The dock and detached windows

@@ -648,8 +648,17 @@
         (is (search "Apache License" text))
         (is (search "fake frontend 1.0" text))
         (is (search "amilisp: not connected" text))
+        ;; The Lisp the editor itself runs in, by name and version, on a
+        ;; line of its own before the toolkit's.
+        (is-equal (about-runtime-line)
+                  (format nil "~A ~A" (lisp-implementation-type)
+                          (lisp-implementation-version)))
+        (is (search (format nil "~%~A~%fake frontend 1.0~%" (about-runtime-line)) text))
+        (is-equal (about-running-on-lines editor)
+                  (list (about-runtime-line) "fake frontend 1.0"))
         ;; In that order: the name first, the connection last.
         (is (< (search "clamacs " text) (search *clamacs-copyright* text)
+               (search (about-runtime-line) text)
                (search "fake frontend" text) (search "amilisp:" text))))
       (is-equal (about-amilisp-line editor) "amilisp: not connected")
       ;; Connected but the version not asked yet: the port's name.

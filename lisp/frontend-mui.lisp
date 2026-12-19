@@ -2750,7 +2750,7 @@ group."
                               m:+muia-frame+ m:+muiv-frame-group+
                               m:+muia-frame-title+ "Running on"
                               m:+muia-background+ m:+muii-text-back+
-                              (append (loop for line in (editor-toolkit-lines editor)
+                              (append (loop for line in (about-running-on-lines editor)
                                             append (list m:+muia-group-child+ (make-about-line line)))
                                       (list m:+muia-group-child+ amilisp)))
                        m:+muia-group-child+

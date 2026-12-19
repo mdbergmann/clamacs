@@ -317,8 +317,9 @@ open <font> at N pixels` names a diskfont that would not open).
 **About** (2026-10-22) is `editor-show-about`: a requester with
 `about-text` by default (the host), on MUI a window of its own
 (`ensure-about-window`: the name in MUI's big font, version, tagline,
-copyright and licence, a framed group with the toolkit lines and the
-connection, an OK button; made on first use, disposed of at exit with the
+copyright and licence, a framed group with the editor's own Lisp
+(`about-runtime-line`, `AmiLisp 0.13.0`, since 2026-12-19), the toolkit
+lines and the connection, an OK button; made on first use, disposed of at exit with the
 other auxiliary windows); the application object carries
 `MUIA_Application_Author` / `_Copyright`.  `ABOUT=1
 verify/realamiga/run-lisp-editor.sh` opens it before the typing and
