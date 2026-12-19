@@ -58,8 +58,13 @@ app="$out/Clamacs.app"
 if "$here/image-stale.sh" "$out/clamacs.img" "$amilisp"; then
     AMILISP="$amilisp" "$here/make-image.sh" >/dev/null
 fi
-# The runtime's bare-boot image, for an amilisp the editor starts.
-make -C "$super" --no-print-directory image >/dev/null
+# The runtime's bare-boot image, for an amilisp the editor starts.  With
+# the SNAPSHOT= the binary was built with (the superproject's stamp;
+# empty for a release-numbered one): without it this make would relink a
+# snapshot binary under the release's version AFTER the editor's image
+# above was saved by it, and the bundle's amilisp would refuse that image.
+snapshot=$(cat "$super/build/host/version-snapshot.stamp" 2>/dev/null || true)
+make -C "$super" --no-print-directory image SNAPSHOT="$snapshot" >/dev/null
 
 version=$("$amilisp" --no-userinit --non-interactive \
     --eval '(progn (princ (lisp-implementation-version)) (terpri) (quit))' </dev/null 2>/dev/null | tail -1)
