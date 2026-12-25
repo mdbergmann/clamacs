@@ -361,8 +361,11 @@ held with its TextAttr until the screen is closed; a public screen cannot
 be closed under another program's window, so a refused one goes to
 `stale-screens` and is tried again, with a question at exit; and
 `text-font-setting` is the one answer to which font the text areas want
-(editor font and size together, NIL = MUI's own).  `SCREEN=1` and
-`EDITOR_FONT=<name>` are `run-lisp-editor.sh`'s legs.
+(editor font and size together, NIL = MUI's own).  MUI 3.8 shrinks the
+fonts of a window that does not fit its screen (320x200 still opens) and
+never grows them again for that window object, closed and reopened or not
+(measured): only a new window has the normal font.  `SCREEN=1`,
+`SCREEN=small` and `EDITOR_FONT=<name>` are `run-lisp-editor.sh`'s legs.
 **Files from the Finder** (2026-11-03, macOS, spec section H11): a file
 dragged onto a window and a file opened through the Finder (the Dock
 icon, Open With, `open -a`) both come through the shim --

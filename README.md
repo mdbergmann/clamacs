@@ -930,7 +930,8 @@ On the Amiga and MorphOS **View > Screen** says where the windows open:
 
 The open windows move at once, their text and undo kept.  If the screen
 cannot be had, the windows open on the default one and the echo area says
-why.  The own screen closes with the editor; while another program still
+why.  On a screen too small for its fonts MUI gives a window a small one,
+and the window keeps that until it is closed for good.  The own screen closes with the editor; while another program still
 has a window on it, the editor asks you to close that one first.
 
 ### Minimap

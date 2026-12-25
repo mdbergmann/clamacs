@@ -48,10 +48,11 @@
 # open on at each step, and the exit must have closed the screen.
 # Not together with ABOUT=1: the screen-grab helper photographs windows on
 # the default public screen only.
-# SCREEN=small is its failing case: a saved own screen of 320x200 in a
-# 48-pixel screen font, too small for the document window.  The editor
-# must still start, its window on the default screen and the own screen
-# given back; the typing then goes on as usual.
+# SCREEN=small is its failing case: an own screen of 160x40, set past the
+# setter's checks since MUI shrinks its fonts and still opens the window
+# at 320x200.  It stands for any screen MUI refuses the window on.  The
+# editor must still start, its window on the default screen and the own
+# screen given back; the typing then goes on as usual.
 # EDITOR_FONT=<name>, with FONT_SIZE, starts it in that font instead of
 # MUI's fixed one: the marker names the font the text area draws with.
 #
@@ -201,8 +202,7 @@ fi
 # on from the start, and one look at where it came up instead.
 if [ "$SCREEN" = small ]; then
 	SCREEN_SET='(clamacs::editor-screen :own :save nil)
-(clamacs::screen-mode #x21000 :width 320 :height 200 :depth 4 :save nil)
-(clamacs::screen-font "topaz.font" :size 48 :save nil)'
+(setq clamacs::*screen-mode* (list #x21000 160 40 4))'
 	SCREEN_FORM='(let ((window (clamacs::mdoc-window (first (clamacs::live-documents editor)))))
            (with-open-file (s "Clamacs:build/amiga/lisp-editor-screen"
                               :direction :output :if-exists :supersede)
