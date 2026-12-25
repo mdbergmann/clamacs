@@ -40,6 +40,21 @@
 # typing: photographed, and disposed of at the exit like the other
 # auxiliary windows.
 #
+# SCREEN=1 is the screen setting's leg (lisp/screen.lisp): the editor
+# starts on a screen of its own in a screen font, then the start hook
+# moves it to the Workbench, to a public screen that does not exist (the
+# default one, with a message) and back to its own screen, where the
+# typing goes.  The marker carries the title of the screen the window was
+# open on at each step, and the exit must have closed the screen.
+# Not together with ABOUT=1: the screen-grab helper photographs windows on
+# the default public screen only.
+# SCREEN=small is its failing case: a saved own screen of 320x200 in a
+# 48-pixel screen font, too small for the document window.  The editor
+# must still start, its window on the default screen and the own screen
+# given back; the typing then goes on as usual.
+# EDITOR_FONT=<name>, with FONT_SIZE, starts it in that font instead of
+# MUI's fixed one: the marker names the font the text area draws with.
+#
 # PERSPECTIVE=1 is the perspectives' MUI leg (specs/clamacs-perspectives.md,
 # P3): before the typing, the start hook makes a second perspective and
 # switches to it -- the file's window must be CLOSED by the loop's
@@ -75,6 +90,8 @@ FONT_SIZE="${FONT_SIZE:-}"
 FONT_STEP="${FONT_STEP:-}"
 ABOUT="${ABOUT:-}"
 PERSPECTIVE="${PERSPECTIVE:-}"
+SCREEN="${SCREEN:-}"
+EDITOR_FONT="${EDITOR_FONT:-}"
 AUTOSTART="${AUTOSTART:-}"
 CONFIG="$ROOT/spike/spike-$LEG.fs-uae"
 OUT="$ROOT/build/amiga"
@@ -141,6 +158,71 @@ if [ -n "$FONT_SIZE" ]; then
 	FONT_FORM="(clamacs::font-size $FONT_SIZE :save nil)"
 else
 	FONT_FORM=""
+fi
+if [ -n "$EDITOR_FONT" ]; then
+	FONT_FORM="$FONT_FORM (clamacs::editor-font \"$EDITOR_FONT\" :save nil)"
+fi
+# SCREEN=1: where the window is after each change, and whether the own
+# screen is left once the editor is gone.
+if [ -n "$SCREEN" ]; then
+	SCREEN_SET='(clamacs::editor-screen :own :save nil)
+(clamacs::screen-font "topaz.font" :size 11 :save nil)'
+	SCREEN_FORM='(let ((window (clamacs::mdoc-window (first (clamacs::live-documents editor))))
+              (seen (quote ())))
+           (flet ((note ()
+                    (push (list (clamacs::window-screen-name window)
+                                (and (clamacs::window-screen editor) t)
+                                (let ((public (clamacs::editor-public-screens editor)))
+                                  (and (member "CLAMACS" public :test (function string-equal)) t)))
+                          seen))
+                  (go-to (which)
+                    (clamacs::editor-screen which :save nil)
+                    (clamacs::screen-sync editor)))
+             (note)
+             (go-to "Workbench") (note)
+             (go-to "NoSuchScreen") (note)
+             (go-to nil) (note)
+             (go-to :own) (note))
+           (with-open-file (s "Clamacs:build/amiga/lisp-editor-screen"
+                              :direction :output :if-exists :supersede)
+             (format s "screens ~S~%" (reverse seen))))'
+	SCREEN_AFTER='(with-open-file (s "Clamacs:build/amiga/lisp-editor-screen"
+                   :direction :output :if-exists :append)
+  (format s "screen after exit ~A~%"
+          (if (member "CLAMACS" (clamacs::editor-public-screens (clamacs::%make-mui-editor))
+                      :test (function string-equal))
+              "still open" "closed")))'
+else
+	SCREEN_SET=""
+	SCREEN_FORM=""
+	SCREEN_AFTER=""
+fi
+# SCREEN=small: the same exit check, but a screen the window does not fit
+# on from the start, and one look at where it came up instead.
+if [ "$SCREEN" = small ]; then
+	SCREEN_SET='(clamacs::editor-screen :own :save nil)
+(clamacs::screen-mode #x21000 :width 320 :height 200 :depth 4 :save nil)
+(clamacs::screen-font "topaz.font" :size 48 :save nil)'
+	SCREEN_FORM='(let ((window (clamacs::mdoc-window (first (clamacs::live-documents editor)))))
+           (with-open-file (s "Clamacs:build/amiga/lisp-editor-screen"
+                              :direction :output :if-exists :supersede)
+             (format s "screens ~S~%"
+                     (list (list (clamacs::window-screen-name window)
+                                 (and (clamacs::window-screen editor) t)
+                                 (and (member "CLAMACS" (clamacs::editor-public-screens editor)
+                                              :test (function string-equal))
+                                      t))))))'
+fi
+# PERSPECTIVE=1 makes a project: one an earlier run saved must be gone.
+if [ -n "$PERSPECTIVE" ]; then
+	PERSP_CLEAN='IF EXISTS ENV:Clamacs/projects.cfg
+  delete >NIL: ENV:Clamacs/projects.cfg
+ENDIF
+IF EXISTS ENVARC:Clamacs/projects.cfg
+  delete >NIL: ENVARC:Clamacs/projects.cfg
+ENDIF'
+else
+	PERSP_CLEAN=""
 fi
 # ABOUT=1: the About window opened by the start hook, without the focus
 # (the typing must still land in the document), left open -- the
@@ -233,8 +315,10 @@ $AUTO_SET
 (defvar cl-user::*about* "none")
 $THEME_FORM
 $FONT_FORM
+$SCREEN_SET
 (push (lambda (editor)
         $SWITCH_FORM
+        $SCREEN_FORM
         $PERSP_FORM
         $STEP_FORM
         (clamacs::theme-repaint editor)
@@ -247,7 +331,8 @@ $FONT_FORM
                   (clamacs::mui-editor-screen-depth editor)
                   (clamacs::mui-editor-text-pen-p editor)
                   (clamacs::mui-editor-bg-spec editor)
-                  (clamacs::mui-editor-font-name editor)
+                  (or (car (clamacs::mui-editor-font-shown editor))
+                      (clamacs::mui-editor-font-name editor))
                   (clamacs::mui-editor-font-default-size editor)
                   (clamacs::text-font-size-shown (first (clamacs::live-documents editor)))
                   cl-user::*persp*
@@ -255,6 +340,7 @@ $FONT_FORM
       clamacs::*after-start-hooks*)
 (clamacs::start :files ext:*command-line-args*)
 $AUTO_AFTER
+$SCREEN_AFTER
 (with-open-file (s "Clamacs:build/amiga/lisp-editor-done"
                    :direction :output :if-exists :supersede)
   (write-line "done" s))
@@ -290,6 +376,7 @@ stack 128000
 IF EXISTS T:clamacs-exit.log
   delete >NIL: T:clamacs-exit.log
 ENDIF
+$PERSP_CLEAN
 ; The photographer: it shoots every new window on the public screen 2 s
 ; after it appears, into build/amiga/shots/ of ITS directory, and leaves
 ; when T:examples-done exists.
@@ -345,6 +432,9 @@ IF EXISTS build/amiga/screen-grab.log
 ENDIF
 IF EXISTS build/amiga/lisp-editor-autostart-exit
   type build/amiga/lisp-editor-autostart-exit >>build/amiga/lisp-editor-run.log
+ENDIF
+IF EXISTS build/amiga/lisp-editor-screen
+  type build/amiga/lisp-editor-screen >>build/amiga/lisp-editor-run.log
 ENDIF
 echo "=== clamacs-exit.log ===" >>build/amiga/lisp-editor-run.log
 IF EXISTS T:clamacs-exit.log
@@ -441,6 +531,29 @@ if [ -n "$FONT_SIZE" ]; then
 	*" shown $FONT_SIZE "*) echo "=== PASS: the text area draws in MUI's fixed font at $FONT_SIZE pixels ($ready) ===" ;;
 	*) echo "=== FAIL: FONT_SIZE=$FONT_SIZE, but the marker says: $ready ==="; exit 1 ;;
 	esac
+fi
+if [ -n "$EDITOR_FONT" ]; then
+	ready=$(grep '^ready ' "$RUNLOG" | head -1)
+	case "$ready" in
+	*" font $EDITOR_FONT "*) echo "=== PASS: the text area draws in $EDITOR_FONT ($ready) ===" ;;
+	*) echo "=== FAIL: EDITOR_FONT=$EDITOR_FONT, but the marker says: $ready ==="; exit 1 ;;
+	esac
+fi
+if [ "$SCREEN" = small ]; then
+	screens=$(grep '^screens ' "$RUNLOG" | head -1)
+	echo "$screens" | grep -Eq '^screens \(\("[^"]*" NIL NIL\)\)' \
+		|| { echo "=== FAIL: SCREEN=small, but the window was on: $screens ==="; exit 1; }
+	grep -q '^screen after exit closed' "$RUNLOG" \
+		|| { echo "=== FAIL: the editor's own screen is still open after its exit ==="; exit 1; }
+	echo "=== PASS: a screen too small for the window fell back to the default one ($screens) ==="
+elif [ -n "$SCREEN" ]; then
+	screens=$(grep '^screens ' "$RUNLOG" | head -1)
+	# Own, then a locked public one, then the default twice, then own.
+	echo "$screens" | grep -Eq '^screens \(\("Clamacs" T T\) \("[^"]*" T NIL\) \("[^"]*" NIL NIL\) \("[^"]*" NIL NIL\) \("Clamacs" T T\)\)' \
+		|| { echo "=== FAIL: SCREEN=1, but the windows were on: $screens ==="; exit 1; }
+	grep -q '^screen after exit closed' "$RUNLOG" \
+		|| { echo "=== FAIL: the editor's own screen is still open after its exit ==="; exit 1; }
+	echo "=== PASS: own screen, Workbench, default and back, closed at the exit ($screens) ==="
 fi
 if [ -n "$FONT_STEP" ]; then
 	ready=$(grep '^ready ' "$RUNLOG" | head -1)

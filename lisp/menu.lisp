@@ -204,7 +204,12 @@
      (item 'clamacs-increase-font-size :always        "Bigger Text"            "C-x C-+" :global)
      (item 'clamacs-decrease-font-size :always        "Smaller Text"           "C-x C--" :global)
      (item 'clamacs-reset-font-size    :always        "Normal Text Size"       "C-x C-0" :global)
+     (item 'clamacs-editor-font        :always        "Editor Font..."         nil       :global
+           'clamacs-editor-font-requester)
+     (item 'clamacs-default-editor-font :always       "Default Editor Font"    nil       :global)
      (bar)
+     ;; Where the windows open (screen.lisp): the MUI editor's alone.
+     (make-menu-entry :dynamic :always :screen "Screen" nil nil)
      (make-menu-entry :dynamic :always :themes "Themes" nil nil)
      (make-menu-entry :dynamic :always :minimap nil nil nil)
      (make-menu-entry :dynamic :always :cursor nil nil nil)
@@ -446,12 +451,14 @@ when DOC is still open and shown."
   "The group WHICH as it should be now: a list of (LABEL . OBJECT) and
 :BAR, and as second value the object whose item is ticked.  The minimap's
 group is one item, ticked while the minimap is shown, and the cursor's
-one item, ticked while the cursor is a block (theme.lisp)."
+one item, ticked while the cursor is a block (theme.lisp); the screen's
+items stand for commands (screen.lisp)."
   (ecase which
     (:buffers (values (buffer-menu editor) (editor-active-document editor)))
     (:themes (values (theme-menu) (active-theme)))
     (:minimap (values (list (cons "Minimap" :minimap)) (and *minimap* :minimap)))
     (:cursor (values (list (cons "Block Cursor" :cursor)) (and *block-cursor* :cursor)))
+    (:screen (screen-menu))
     (:projects (values (perspective-menu editor) (current-perspective editor)))
     (:recent (values (recent-menu editor) nil))))
 
@@ -465,6 +472,7 @@ SHOW-MINIMAP and BLOCK-CURSOR do).  True when it was done."
     (:themes (and (find-theme object) (load-theme object) t))
     (:minimap (and (eq object :minimap) (progn (show-minimap (not *minimap*)) t)))
     (:cursor (and (eq object :cursor) (progn (block-cursor (not *block-cursor*)) t)))
+    (:screen (screen-menu-pick editor object))
     ((:projects :recent) (perspective-menu-pick editor object))))
 
 (defun dynamic-menu-equal (a b)
@@ -493,7 +501,7 @@ title whose menu holds nothing but a group the frontend does not draw
 is left out of its bar (MENU-ENTRY-DRAWN-P), so a frontend that has not
 caught up with a group shows no empty menu.  The buffers, the themes,
 the cursor's shape and the two project groups are every frontend's; the
-minimap is the host's.")
+minimap is the host's, the screen the MUI editor's.")
   (:method ((editor editor)) '(:buffers :themes :cursor :projects :recent)))
 
 (defun menu-entry-drawn-p (editor index)

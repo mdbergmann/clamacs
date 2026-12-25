@@ -70,11 +70,12 @@
                           (ecase (menu-entry-dynamic e)
                             (:buffers "Buffers")
                             (:themes "View")
+                            (:screen "View")
                             (:minimap "View")
                             (:cursor "View")
                             (:projects "Project")
                             (:recent "Project"))))))
-    (is-equal (count :dynamic entries :key #'menu-entry-kind) 6)
+    (is-equal (count :dynamic entries :key #'menu-entry-kind) 7)
     (is-equal (menu-count) (length entries))
     (is-equal titles 10)
     (is (> items 30))
@@ -86,6 +87,9 @@
            (menu-find 'clamacs-increase-font-size)
            (menu-find 'clamacs-decrease-font-size)
            (menu-find 'clamacs-reset-font-size)
+           (menu-find 'clamacs-editor-font)
+           (menu-find 'clamacs-default-editor-font)
+           (menu-find-dynamic :screen)
            (menu-find-dynamic :themes)
            (menu-find 'clamacs-project-open)
            (menu-find-dynamic :recent)
@@ -149,13 +153,14 @@
 
 (deftest a-title-with-nothing-drawn-under-it-is-hidden
   ;; The model draws the three groups every frontend has: everything but
-  ;; the minimap's item (the host page's alone) is drawn, and View is
-  ;; drawn for its themes and its cursor item.
+  ;; the minimap's item (the host page's alone) and the Screen submenu
+  ;; (the MUI editor's) is drawn, and View is drawn for its themes and its
+  ;; cursor item.
   (let ((editor (make-fake-editor))
-        (minimap (menu-find-dynamic :minimap)))
+        (undrawn (list (menu-find-dynamic :minimap) (menu-find-dynamic :screen))))
     (is-equal (editor-dynamic-groups editor) '(:buffers :themes :cursor :projects :recent))
     (dotimes (i (menu-count))
-      (cond ((= i minimap)
+      (cond ((member i undrawn)
              (is (not (menu-entry-drawn-p editor i)))
              (is (eq (menu-wire-kind editor i) :hidden)))
             (t
@@ -168,7 +173,7 @@
     (is-equal (menu-wire-kind editor (menu-find-dynamic :cursor)) :cursor)
     (is-equal (menu-wire-kind editor (menu-find-dynamic :projects)) :projects)
     (is-equal (menu-wire-kind editor (menu-find-dynamic :recent)) :recent)
-    (is (menu-entry-drawn-p editor (1- (menu-find-dynamic :themes))))))
+    (is (menu-entry-drawn-p editor (1- (menu-find-dynamic :screen))))))
 
 (deftest the-minimap-item-is-a-setting-every-frontend-keeps
   ;; The View menu's other group: one line, ticked while the minimap is

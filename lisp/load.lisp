@@ -17,7 +17,7 @@
     "frontend" "commands" "minibuffer" "files"
     "diag" "wire" "port" "mailbox" "introspect" "iedit"
     "replmsg" "repl" "debugger" "inspector"
-    "theme" "menu" "perspective" "snapshot" "transport-self"))
+    "theme" "menu" "screen" "perspective" "snapshot" "transport-self"))
 
 ;;; The frontend: the MUI one on an Amiga, with the ARexx transport and the
 ;;; editor's port behind it; none by default on the host (the tests bring

@@ -89,6 +89,16 @@
   ;; The text size EDITOR-APPLY-FONT-SIZE was last handed, and how often
   (font-size nil)
   (font-size-applied 0)
+  ;; The screens (screen.lisp): the public ones, a list, for a frontend
+  ;; that has screens (NIL: it has none), how often a change was applied;
+  ;; the font EDITOR-APPLY-FONT was last handed; and what the two
+  ;; requesters answer, with what they were asked
+  (screens nil)
+  (screen-applied 0)
+  (font nil)
+  (font-answer '(:none))
+  (mode-answer nil)
+  (asked nil)
   ;; The cursor's shape EDITOR-APPLY-CURSOR-STYLE was last handed (:BLOCK
   ;; or :BAR; NIL before), and how often
   (cursor-style nil)
@@ -107,6 +117,28 @@
 (defmethod editor-apply-cursor-style ((editor fake-editor) block)
   (setf (fake-editor-cursor-style editor) (if block :block :bar))
   (incf (fake-editor-cursor-style-applied editor)))
+
+(defmethod editor-apply-font ((editor fake-editor) name)
+  (setf (fake-editor-font editor) name))
+
+(defmethod editor-apply-screen ((editor fake-editor))
+  (incf (fake-editor-screen-applied editor)))
+
+(defmethod editor-public-screens ((editor fake-editor))
+  (fake-editor-screens editor))
+
+(defmethod editor-dynamic-groups ((editor fake-editor))
+  (append (call-next-method) (and (fake-editor-screens editor) '(:screen))))
+
+(defmethod doc-ask-font ((doc fake-document) title name size fixed)
+  (let ((editor (doc-editor doc)))
+    (setf (fake-editor-asked editor) (list title name size fixed))
+    (values-list (fake-editor-font-answer editor))))
+
+(defmethod doc-ask-screen-mode ((doc fake-document) title mode)
+  (let ((editor (doc-editor doc)))
+    (setf (fake-editor-asked editor) (list title mode))
+    (fake-editor-mode-answer editor)))
 
 ;;; The fake's own size: 14, the default method's.
 

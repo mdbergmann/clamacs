@@ -1819,20 +1819,35 @@ menu bar (the table not sent), what it should be."
 ;;; that setting, reported at clamacsReady, is what the default theme
 ;;; follows, so an editor without a pick looks exactly as before.
 
+(defun page-font-family (name)
+  "NAME, the editor font setting, as the page's `--font-family': one
+family quoted, a list the user wrote with commas as it is, and the
+system's monospace font after it for a name this machine does not have."
+  (format nil "~:[\"~A\"~;~A~], monospace"
+          (find #\, name) (remove-if (lambda (c) (find c "\"\\;{}")) name)))
+
 (defun theme-page-args (theme)
-  "THEME's variables for the page, the text size setting (FONT-SIZE)
-over the theme's `--font-size' when there is one."
+  "THEME's variables for the page, the text size setting (FONT-SIZE) over
+the theme's `--font-size' and the font (EDITOR-FONT, screen.lisp) over its
+`--font-family' when there is one."
   (list (mapcar (lambda (pair)
                   (list (car pair)
-                        (if (and *font-size* (string= (car pair) "--font-size"))
-                            (format nil "~Dpx" *font-size*)
-                            (cdr pair))))
+                        (cond ((and *font-size* (string= (car pair) "--font-size"))
+                               (format nil "~Dpx" *font-size*))
+                              ((and *editor-font* (string= (car pair) "--font-family"))
+                               (page-font-family *editor-font*))
+                              (t (cdr pair)))))
                 (theme-css-vars theme))
         (and (theme-dark theme) t)))
 
 (defmethod editor-apply-font-size ((editor host-editor) size)
   "The theme sent again, its `--font-size' the setting's."
   (declare (ignore size))
+  (editor-apply-theme editor (active-theme)))
+
+(defmethod editor-apply-font ((editor host-editor) name)
+  "The theme sent again, its `--font-family' the setting's."
+  (declare (ignore name))
   (editor-apply-theme editor (active-theme)))
 
 (defmethod editor-default-font-size ((editor host-editor))

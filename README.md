@@ -256,7 +256,7 @@ commands while no amilisp is connected).
 | **ASDF** | Load System, Load System From..., Test System (not shown on a 68k Amiga, where ASDF is more than most machines can carry; the commands are still there for `M-x`) |
 | **AmiLisp** | Connect, Start amilisp, Talk to the Editor Itself, Talk to amilisp, Load Buffer, Load File..., Compile File, Eval Defun, Eval Last Sexp, Eval Region, Eval Expression..., Interrupt, Show Errors, Next Error, Previous Error |
 | **Windows** | REPL, Inspect..., Debugger, Editor Memory, Clear Transcript, Previous/Next Input, Other Window, Snapshot Windows |
-| **View** | Bigger Text, Smaller Text, Normal Text Size, Themes (submenu), Minimap (host only), Block Cursor |
+| **View** | Bigger Text, Smaller Text, Normal Text Size, Editor Font..., Default Editor Font, Screen (submenu, Amiga and MorphOS only), Themes (submenu), Minimap (host only), Block Cursor |
 | **Project** | Open Project..., Recent Projects (submenu), Close Project, Switch Project..., Next/Previous Project, Move Buffer to Project..., then one item per open project |
 | **Buffers** | One item per open buffer: your files first, then the editor's own tool buffers (`*clamacs-repl*`, `*clamacs-description*`, ...); the active one is ticked |
 | **Help** | List Commands, Common Lisp HyperSpec... |
@@ -301,7 +301,7 @@ the menu shows.
 `M-1` ... `M-9` and `M--` start an argument without `C-u`.  `C-u 5 C-n`
 moves down five lines; `C-u C-;` edits every occurrence in the whole
 buffer rather than in the current defun; `C-u` before a View setting
-(a theme, the text size, the minimap, the cursor) keeps the change to
+(a theme, the text size, the fonts, the screen, the minimap, the cursor) keeps the change to
 this session instead of writing it into the init file.
 
 ### Running commands by name
@@ -904,9 +904,34 @@ so once.
 **View > Bigger Text** and **Smaller Text** (`C-x C-+`, `C-x C--`)
 change the size of the text area's font in every document window, two
 pixels a step; **Normal Text Size** (`C-x C-0`) goes back to the
-default.  The font stays your monospace default (MUI's fixed font on the
-Amiga, the theme's `:font-family` on the host); only its height changes.
-The status line, the echo area and the panels keep their own fonts.
+default.  The status line, the echo area and the panels keep their own
+fonts.
+
+### Editor font
+
+**View > Editor Font...** picks the text area's font: on the Amiga and
+MorphOS in the font requester, name and size together, fixed-width fonts
+only; on the host by typing a font family.  `M-x clamacs-editor-font`
+asks for the name on every machine.  **Default Editor Font** goes back to
+MUI's fixed font, or the theme's `:font-family` on the host.
+
+### Screen
+
+On the Amiga and MorphOS **View > Screen** says where the windows open:
+
+| Item | Description |
+|------|-------------|
+| **Default Screen** | Where your MUI settings say, the default public screen as a rule |
+| **Own Screen** | A screen of the editor's own, public under the name `CLAMACS` |
+| **Public Screen...** | A public screen that is open, by name; TAB lists them |
+| **Own Screen's Mode...** | The own screen's mode, size and depth, in the screen mode requester |
+| **Own Screen's Font...** | The own screen's font: its title bar, its menus and whatever MUI draws in the screen's font |
+| **Mode and Font as Workbench** | Both back to the Workbench's |
+
+The open windows move at once, their text and undo kept.  If the screen
+cannot be had, the windows open on the default one and the echo area says
+why.  The own screen closes with the editor; while another program still
+has a window on it, the editor asks you to close that one first.
 
 ### Minimap
 
@@ -956,6 +981,10 @@ The forms the View menu writes, which you can also write yourself:
 ```lisp
 (load-theme :solarized-dark)
 (font-size 18)
+(editor-font "XCourier.font")
+(editor-screen :own)              ; or a public screen's name, or nil
+(screen-mode #x29000 :width 640 :height 512 :depth 4)
+(screen-font "helvetica.font" :size 13)
 (show-minimap nil)
 (block-cursor nil)
 (syntax-colouring nil)
@@ -1078,7 +1107,7 @@ needs to reach the editor for the REPL (a wildcard is refused).
 | `KEY <keys>` | Type a key sequence (`C-x C-s`) as if from the keyboard |
 | `STATUS` | The echo area's text: how a macro reads the outcome of a LOAD, polling until the reply has arrived |
 | `MENU <command> [STATE]` | Pick the menu item that runs a command, or report whether it is enabled |
-| `BUFFERS [name]`, `THEMES [label]`, `PROJECTS [name]`, `RECENT [name]`, `MINIMAP`, `CURSOR` | List a dynamic menu's entries (the ticked one marked `>`), or pick one |
+| `BUFFERS [name]`, `THEMES [label]`, `PROJECTS [name]`, `RECENT [name]`, `MINIMAP`, `CURSOR`, `SCREEN [label]` | List a dynamic menu's entries (the ticked one marked `>`), or pick one |
 | `GETWINDOW` | The front window's place as the snapshot file spells it: `role left top width height` |
 | `IEDIT` | The occurrences of the current edit-occurrences session, or `off` |
 

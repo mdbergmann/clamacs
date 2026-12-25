@@ -344,6 +344,25 @@ dynamic groups in one menu (View's minimap and cursor items) made the
 Cocoa shim anchor a titleless group on the one before it, by name: both
 anchored on the menu's last item at build time and their order depended
 on which was filled last.
+**The screen and the fonts** (2026-12-25, `lisp/screen.lisp`, pure):
+`editor-screen` (NIL, `:own`, a public screen's name), `screen-mode` and
+`screen-font` (the own screen's) and `editor-font`, each kept the theme's
+way.  View > Screen is a dynamic group whose objects are COMMANDS, listed
+by the MUI editor alone (`editor-dynamic-groups`, which the commands ask
+too, `screens-here-p`); Editor Font... is a table item on every frontend,
+its pick the requester (`doc-ask-font`, `:none` = prompt instead).  MUI
+side: every window is opened through `open-window`, which gives it
+`MUIA_Window_Screen` (NULL = MUI's choice) -- never set
+`MUIA_Window_Open` T directly -- and a change is `screen-sync`, from the
+loop's housekeeping before `theme-repaint`: all windows closed, the
+screen swapped with none open, all opened again.  Three rules: Intuition
+takes a screen's font from memory only, so it is opened with diskfont and
+held with its TextAttr until the screen is closed; a public screen cannot
+be closed under another program's window, so a refused one goes to
+`stale-screens` and is tried again, with a question at exit; and
+`text-font-setting` is the one answer to which font the text areas want
+(editor font and size together, NIL = MUI's own).  `SCREEN=1` and
+`EDITOR_FONT=<name>` are `run-lisp-editor.sh`'s legs.
 **Files from the Finder** (2026-11-03, macOS, spec section H11): a file
 dragged onto a window and a file opened through the Finder (the Dock
 icon, Open With, `open -a`) both come through the shim --

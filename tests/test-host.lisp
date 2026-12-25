@@ -1476,7 +1476,7 @@ batch of both taken."
     ;; The two dynamic groups go out under their names, the themes with
     ;; the title of their submenu
     ;; -- the View menu's text-size items first, then its groups
-    (is (search "[\"title\",\"View\",\"\"],[\"item\",\"Bigger Text\",\"C-x C-+\"],[\"item\",\"Smaller Text\",\"C-x C--\"],[\"item\",\"Normal Text Size\",\"C-x C-0\"],[\"bar\",\"\",\"\"],[\"themes\",\"Themes\",\"\"],[\"minimap\",\"\",\"\"],[\"cursor\",\"\",\"\"],[\"title\",\"Project\",\"\"],[\"item\",\"Open Project...\",\"C-x p o\"],[\"recent\",\"Recent Projects\",\"\"],[\"item\",\"Close Project\",\"C-x p k\"]" js))
+    (is (search "[\"title\",\"View\",\"\"],[\"item\",\"Bigger Text\",\"C-x C-+\"],[\"item\",\"Smaller Text\",\"C-x C--\"],[\"item\",\"Normal Text Size\",\"C-x C-0\"],[\"item\",\"Editor Font...\",\"\"],[\"item\",\"Default Editor Font\",\"\"],[\"bar\",\"\",\"\"],[\"hidden\",\"Screen\",\"\"],[\"themes\",\"Themes\",\"\"],[\"minimap\",\"\",\"\"],[\"cursor\",\"\",\"\"],[\"title\",\"Project\",\"\"],[\"item\",\"Open Project...\",\"C-x p o\"],[\"recent\",\"Recent Projects\",\"\"],[\"item\",\"Close Project\",\"C-x p k\"]" js))
     ;; The open projects' own group at the tail of their menu, before Buffers
     (is (search "[\"item\",\"Move Buffer to Project...\",\"C-x p a\"],[\"bar\",\"\",\"\"],[\"projects\",\"\",\"\"],[\"title\",\"Buffers\",\"\"],[\"buffers\",\"\",\"\"],[\"title\",\"Help\",\"\"]" js))
     (is (< (search "CK.setMenus" js) (search "CK.makeDoc" js)))
@@ -1639,6 +1639,33 @@ batch of both taken."
           (with-entry (editor) (host-dynamic-pick editor :themes 3))
           (is (search "[\"--font-size\",\"20px\"]],true);" (host-take-evals editor)))
           (setq *font-size* nil))))))
+
+(deftest host-editor-font-is-the-themes-font-family-variable
+  ;; View > Editor Font... prompts (the host has no font requester); the
+  ;; family goes over the theme's, quoted, and an empty answer or Default
+  ;; Editor Font puts the theme's back.
+  (is-equal (page-font-family "Fira Code") "\"Fira Code\", monospace")
+  (is-equal (page-font-family "Menlo, Monaco") "Menlo, Monaco, monospace")
+  (is-equal (page-font-family "x\";}") "\"x\", monospace")
+  (with-host-theme-state
+    (let ((*font-size* nil) (*editor-font* nil))
+      (multiple-value-bind (editor doc js) (host-menu-editor "one")
+        (declare (ignore js))
+        (with-host-editor (editor)
+          (with-entry (editor) (menu-pick editor (menu-find 'clamacs-editor-font)))
+          (is (minibuffer-open-p doc))
+          (with-entry (editor) (host-mini-input editor "Fira Code"))
+          (host-type editor "RET" :target "mini")
+          (is-equal *editor-font* "Fira Code")
+          (is (search "[\"--font-family\",\"\\\"Fira Code\\\", monospace\"]" (host-take-evals editor)))
+          (is (search "(editor-font \"Fira Code\")" (read-file-text *init-file*)))
+          (with-entry (editor) (run-command doc 'clamacs-default-editor-font))
+          (is (null *editor-font*))
+          (is (search "[\"--font-family\",\"\\\"SF Mono\\\", Menlo, monospace\"]" (host-take-evals editor)))
+          ;; No screens on the host: said, nothing set
+          (with-entry (editor) (run-command doc 'clamacs-own-screen))
+          (is (null *editor-screen*))
+          (is (search "Screens are the Amiga" (doc-message-text doc))))))))
 
 (deftest host-view-menu-lists-the-themes-and-a-pick-loads-one
   (with-host-theme-state
@@ -1882,7 +1909,10 @@ batch of both taken."
       (is (search (lines "" (tabbed "bar" "" "") "") text))
       (is (search (lines (tabbed "title" "View" "")
                          (tabbed "item" "Bigger Text" "C-x C-+") (tabbed "item" "Smaller Text" "C-x C--")
-                         (tabbed "item" "Normal Text Size" "C-x C-0") (tabbed "bar" "" "")
+                         (tabbed "item" "Normal Text Size" "C-x C-0")
+                         (tabbed "item" "Editor Font..." "") (tabbed "item" "Default Editor Font" "")
+                         (tabbed "bar" "" "")
+                         (tabbed "hidden" "Screen" "")
                          (tabbed "themes" "Themes" "")
                          (tabbed "minimap" "" "")
                          (tabbed "cursor" "" "")

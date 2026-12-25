@@ -208,6 +208,7 @@
 ;; (tf_Message.mn_Node.ln_Name)
 (defconstant +tf-xsize-offset+ 24)
 (defconstant +tf-ysize-offset+ 20)
+(defconstant +tf-flags-offset+ 23)
 (defconstant +tf-name-offset+ 10)
 ;; struct TextAttr (graphics/text.h): ta_Name, ta_YSize, ta_Style, ta_Flags
 (defconstant +text-attr-size+ 8)
@@ -463,8 +464,14 @@ acting, exactly as TextEditor.mcc does before its own self-insert."
   ;; opened at the setting's size (NIL: MUI's own), the size it is, the
   ;; TextAttr and name buffers it was opened with, and whether the
   ;; windows must be reopened for a changed size (THEME-REPAINT)
-  (font-name nil) (font-default-size nil) font (font-size nil)
-  font-attr font-name-buf (font-dirty nil))
+  ;; FONT-SHOWN is what FONT is, (NAME . SIZE): the size setting's, the
+  ;; editor font's (screen.lisp), or both.
+  (font-name nil) (font-default-size nil) font (font-shown nil)
+  font-attr font-name-buf (font-dirty nil)
+  ;; The screen (screen.lisp, SCREEN-SYNC): our own, or the lock on a
+  ;; public one; screens of ours another program keeps open; and whether
+  ;; the windows are owed a move
+  (own-screen nil) (pub-screen nil) (stale-screens '()) (screen-dirty nil))
 
 ;;; One dynamic group of the menu strip: the Menu object under its title,
 ;;; the Menuitem of each entry shown with the foreign title it points to
@@ -733,15 +740,18 @@ BitMap -- what an RTG screen answers too."
   "The depth of the screen OBJECT is set up on."
   (screen-bitmap-depth (mui:area-screen object)))
 
-(defun default-screen-depth ()
-  "The depth of the default public screen, where the windows open unless
-the user's MUI prefs say otherwise: what the plan is made from before the
-first window exists.  8 when the screen cannot be locked."
-  (let ((screen (intui:lock-pub-screen nil)))
-    (if (or (null screen) (ffi:null-pointer-p screen))
-        8
-        (unwind-protect (screen-bitmap-depth screen)
-          (intui:unlock-pub-screen nil screen)))))
+(defun default-screen-depth (editor)
+  "The depth of the screen the windows are given, else of the default
+public screen, where they open unless the user's MUI prefs say otherwise:
+what the plan is made from before the first window exists.  8 when the
+screen cannot be locked."
+  (if (window-screen editor)
+      (screen-bitmap-depth (window-screen editor))
+      (let ((screen (intui:lock-pub-screen nil)))
+        (if (or (null screen) (ffi:null-pointer-p screen))
+            8
+            (unwind-protect (screen-bitmap-depth screen)
+              (intui:unlock-pub-screen nil screen))))))
 
 (defconstant +bg-buffer-size+ 32)   ; "2:rrrrrrrr,gggggggg,bbbbbbbb" is 29
 (defconstant +pen-spec-size+ 32)    ; struct MUI_PenSpec; "rrrrrrrrr,..." is 28
@@ -841,7 +851,7 @@ an object that is not set up: MUI 3.8 does not repaint one that is."
   "The plan before the first window: from the default public screen's
 depth.  A window's Setup checks it against the screen it really opened on."
   (unless (mui-editor-screen-depth editor)
-    (setf (mui-editor-screen-depth editor) (default-screen-depth))
+    (setf (mui-editor-screen-depth editor) (default-screen-depth editor))
     (theme-plan editor)))
 
 (defun text-creation-background-p (editor lisp-mode)
@@ -888,26 +898,50 @@ is applied now that the font to size is known."
           (unless (ffi:null-pointer-p name)
             (setf (mui-editor-font-name editor) (ffi:foreign-to-string name)
                   (mui-editor-font-default-size editor) (ffi:peek-u16 font +tf-ysize-offset+))
-            (when (and *font-size* (/= *font-size* (mui-editor-font-default-size editor)))
+            (when (text-font-setting editor)
               (setf (mui-editor-font-dirty editor) t
                     (mui-editor-theme-dirty editor) t))))))))
 
-(defun open-text-font (editor size)
-  "MUI's fixed font at SIZE pixels, opened, or NIL when diskfont cannot.
-The TextAttr and the name stay allocated for the font's lifetime."
-  (let ((name (mui-editor-font-name editor)))
-    (when name
-      (unless (mui-editor-font-attr editor)
-        (setf (mui-editor-font-attr editor) (ffi:alloc-foreign +text-attr-size+)
-              (mui-editor-font-name-buf editor) (ffi:alloc-foreign +font-name-size+)))
-      (let ((attr (mui-editor-font-attr editor)))
-        (store-text (mui-editor-font-name-buf editor) +font-name-size+ name)
-        (ffi:poke-u32 attr (ffi:foreign-pointer-address (mui-editor-font-name-buf editor)) 0)
-        (ffi:poke-u16 attr size 4)
-        (ffi:poke-u8 attr 0 6)
-        (ffi:poke-u8 attr 0 7)
-        (let ((font (diskfont:open-disk-font attr)))
-          (and font (not (ffi:null-pointer-p font)) font))))))
+(defun fill-text-attr (attr name-buffer size)
+  (ffi:poke-u32 attr (ffi:foreign-pointer-address name-buffer) 0)
+  (ffi:poke-u16 attr size 4)
+  (ffi:poke-u8 attr 0 6)
+  (ffi:poke-u8 attr 0 7))
+
+(defun open-attr-font (attr)
+  "The font the TextAttr ATTR names, from memory or FONTS:, or NIL."
+  (let ((font (diskfont:open-disk-font attr)))
+    (and font (not (ffi:null-pointer-p font)) font)))
+
+(defun text-font-setting (editor)
+  "The font the settings ask for, (NAME . SIZE), or NIL when that is MUI's
+own: the editor font (EDITOR-FONT, screen.lisp) or MUI's fixed font, at
+the text size or MUI's."
+  (let* ((own (mui-editor-font-name editor))
+         (own-size (mui-editor-font-default-size editor))
+         (name (if *editor-font* (font-file-name *editor-font*) own))
+         (size (or *font-size* own-size)))
+    (and name size
+         (not (and own (string-equal name own) (eql size own-size)))
+         (cons name size))))
+
+(defun open-text-font (editor name size)
+  "The font NAME at SIZE pixels, opened, or NIL and the reason: diskfont
+cannot, or its characters are not all as wide, which the column arithmetic
+\(HSCROLL-INTO-VIEW) relies on.  The TextAttr and the name stay allocated
+for the font's lifetime."
+  (unless (mui-editor-font-attr editor)
+    (setf (mui-editor-font-attr editor) (ffi:alloc-foreign +text-attr-size+)
+          (mui-editor-font-name-buf editor) (ffi:alloc-foreign +font-name-size+)))
+  (store-text (mui-editor-font-name-buf editor) +font-name-size+ name)
+  (fill-text-attr (mui-editor-font-attr editor) (mui-editor-font-name-buf editor) size)
+  (let ((font (open-attr-font (mui-editor-font-attr editor))))
+    (cond ((null font)
+           (values nil (format nil "Cannot open ~A at ~D pixels; the font stays" name size)))
+          ((logtest (ffi:peek-u8 font +tf-flags-offset+) gfx:+fpf-proportional+)
+           (gfx:close-font font)
+           (values nil (format nil "~A is not a fixed-width font; the font stays" name)))
+          (t font))))
 
 (defun close-text-font (editor)
   "The font this frontend opened given back, once nothing draws with it."
@@ -915,7 +949,7 @@ The TextAttr and the name stay allocated for the font's lifetime."
     (when font
       (gfx:close-font font)
       (setf (mui-editor-font editor) nil
-            (mui-editor-font-size editor) nil))))
+            (mui-editor-font-shown editor) nil))))
 
 (defun free-text-font-buffers (editor)
   (when (mui-editor-font-attr editor)
@@ -940,6 +974,10 @@ font opened there, the windows reopened with it."
     (setf (mui-editor-font-dirty editor) t
           (mui-editor-theme-dirty editor) t)))
 
+(defmethod editor-apply-font ((editor mui-editor) name)
+  "As a size is: at the next repaint from the event loop."
+  (editor-apply-font-size editor name))
+
 (defmethod editor-default-font-size ((editor mui-editor))
   (or (mui-editor-font-default-size editor) 16))
 
@@ -952,35 +990,32 @@ every text object asks again (TEXT-CURSOR-WIDTH-ITEM)."
     (setf (mui-editor-theme-dirty editor) t)))
 
 (defun text-font-change (editor)
-  "The font the windows are reopened with when the size setting changed:
-(values CHANGED-P NEW-FONT OLD-FONT) -- NEW-FONT the freshly opened font,
-or NIL for MUI's own; OLD-FONT the one to close once the windows are up
-again.  Nothing changes when the wanted font cannot be opened, which the
-echo area says."
+  "The font the windows are reopened with when the size or the font setting
+changed: (values CHANGED-P NEW-FONT OLD-FONT) -- NEW-FONT the freshly
+opened font, or NIL for MUI's own; OLD-FONT the one to close once the
+windows are up again.  Nothing changes when the wanted font cannot be
+used, which the echo area says."
   (setf (mui-editor-font-dirty editor) nil)
-  (let ((want (and *font-size*
-                   (mui-editor-font-name editor)
-                   (/= *font-size* (or (mui-editor-font-default-size editor) 0))
-                   *font-size*)))
-    (cond ((and *font-size* (null (mui-editor-font-name editor)))
+  (let ((want (text-font-setting editor)))
+    (cond ((and (or *font-size* *editor-font*) (null (mui-editor-font-name editor)))
            ;; No Setup has told us MUI's fixed font yet (or it had no
-           ;; name): nothing can be sized, and silence here would look
-           ;; like a setting that does nothing.
+           ;; name): silence here would look like a setting that does
+           ;; nothing.
            (setf (mui-editor-theme-note editor)
-                 "The text area's font is not known yet; the text size stays")
+                 "The text area's font is not known yet; the font stays")
            (values nil nil nil))
-          ((eql want (mui-editor-font-size editor))
+          ((equal want (mui-editor-font-shown editor))
            (values nil nil nil))
           ((null want)
+           (setf (mui-editor-font-shown editor) nil)
            (values t nil (mui-editor-font editor)))
           (t
-           (let ((font (open-text-font editor want)))
+           (multiple-value-bind (font reason) (open-text-font editor (car want) (cdr want))
              (cond (font
+                    (setf (mui-editor-font-shown editor) want)
                     (values t font (mui-editor-font editor)))
                    (t
-                    (setf (mui-editor-theme-note editor)
-                          (format nil "Cannot open ~A at ~D pixels; the text size stays"
-                                  (mui-editor-font-name editor) want))
+                    (setf (mui-editor-theme-note editor) reason)
                     (values nil nil nil))))))))
 
 (defun text-setup (editor class object message)
@@ -1147,8 +1182,7 @@ still be inside the window that asked."
               (text-font-change editor)
               (values nil nil nil))
         (when font-changed
-          (setf (mui-editor-font editor) new-font
-                (mui-editor-font-size editor) (and new-font *font-size*)))
+          (setf (mui-editor-font editor) new-font))
       (let ((active (active-document editor)))
         (dolist (doc (live-documents editor))
           (let* ((window (mdoc-window doc))
@@ -1178,7 +1212,7 @@ still be inside the window that asked."
                        (mui:set-attrs window
                                       m:+muia-window-left-edge+ left m:+muia-window-top-edge+ top
                                       m:+muia-window-width+ width m:+muia-window-height+ height)
-                       (mui:set-attrs window m:+muia-window-open+ t)))
+                       (open-window editor window)))
                     (t
                      (apply-text-background editor data object doc)
                      (when font-changed
@@ -1204,6 +1238,351 @@ the colours it was painted in taken off) or NIL (nothing)."
   (case what
     (:colour (colour-all doc))
     (:clear (clear-text-colours doc))))
+
+;;; ------------------------------------------------------------------
+;;; The screen (screen.lisp): MUI's choice, a public one, or our own
+;;; ------------------------------------------------------------------
+;;;
+;;; MUIA_Window_Screen names the screen a window opens on, NULL leaving it
+;;; to the user's MUI settings; every window of the editor is given it as
+;;; it is opened (OPEN-WINDOW).  A named public screen stays locked while
+;;; it is ours.  The own screen is public too -- `CLAMACS', a second
+;;; editor's `CLAMACS.2' -- so that another program can be told to open
+;;; there; which also means that it cannot be closed while one has a
+;;; window on it, and then it is kept (STALE-SCREENS) until it can.
+;;; A change of screen closes every window, swaps the screen with none
+;;; open -- two screens at once may be more chip memory than there is --
+;;; and opens them again: from the event loop only (SCREEN-SYNC), as
+;;; THEME-REPAINT is.
+
+;;; intuition/screens.h; the raw module lacks them, being enum values.
+(defconstant +sa-width+           #x80000023)
+(defconstant +sa-height+          #x80000024)
+(defconstant +sa-depth+           #x80000025)
+(defconstant +sa-title+           #x80000028)
+(defconstant +sa-error-code+      #x8000002A)
+(defconstant +sa-font+            #x8000002B)
+(defconstant +sa-pub-name+        #x8000002F)
+(defconstant +sa-display-id+      #x80000032)
+(defconstant +sa-overscan+        #x80000034)
+(defconstant +sa-auto-scroll+     #x80000039)
+(defconstant +sa-share-pens+      #x80000040)
+(defconstant +sa-like-workbench+  #x80000047)
+(defconstant +tag-ignore+ 1)
+(defconstant +oscan-text+ 1)
+(defconstant +oserr-pub-not-unique+ 5)
+;; struct Screen.Width, .Height; struct Node.ln_Name (a PubScreenNode's)
+(defconstant +screen-width-offset+ 12)
+(defconstant +screen-height-offset+ 14)
+(defconstant +ln-name-offset+ 10)
+
+(defstruct (own-screen (:constructor make-own-screen ()))
+  screen          ; struct Screen *
+  font            ; the TextFont held open for it, or NIL
+  (buffers '()))  ; what the screen points to: names, title, TextAttr
+
+(defun own-screen-string (own string)
+  (let ((buffer (ffi:foreign-string string)))
+    (push buffer (own-screen-buffers own))
+    buffer))
+
+(defun free-own-screen (own)
+  "What OWN held, once its screen is closed or never opened."
+  (when (own-screen-font own)
+    (gfx:close-font (own-screen-font own))
+    (setf (own-screen-font own) nil))
+  (dolist (buffer (own-screen-buffers own))
+    (ffi:free-foreign buffer))
+  (setf (own-screen-buffers own) '()))
+
+(defun close-own-screen (own)
+  "True when OWN's screen is gone; NIL while another program's window or
+lock keeps it."
+  (when (intui:close-screen (own-screen-screen own))
+    (free-own-screen own)
+    t))
+
+(defun try-own-screen (own mode attr)
+  "OWN's screen opened in MODE, NIL for the Workbench's, with the font of
+ATTR, NIL for the Workbench's: true, or NIL and Intuition's error code."
+  (let ((code (ffi:alloc-foreign 4))
+        (title (own-screen-string own "Clamacs")))
+    (unwind-protect
+         (destructuring-bind (&optional (id 0) (width 0) (height 0) (depth 0)) mode
+           (flet ((when-mode (tag) (if mode tag +tag-ignore+)))
+             (loop for n from 1 to 9
+                   do (ffi:poke-u32 code 0 0)
+                      (let* ((name (own-screen-string
+                                    own (if (= n 1) "CLAMACS" (format nil "CLAMACS.~D" n))))
+                             (screen (mui:with-tags
+                                         (tags +sa-like-workbench+ t
+                                               (when-mode +sa-display-id+) id
+                                               (when-mode +sa-width+) width
+                                               (when-mode +sa-height+) height
+                                               (when-mode +sa-depth+) depth
+                                               (when-mode +sa-overscan+) +oscan-text+
+                                               (when-mode +sa-auto-scroll+) t
+                                               (if attr +sa-font+ +tag-ignore+) attr
+                                               ;; The theme's pens are obtained shared.
+                                               +sa-share-pens+ t
+                                               +sa-title+ title
+                                               +sa-pub-name+ name
+                                               +sa-error-code+ code)
+                                       (intui:open-screen-tag-list nil tags))))
+                        (when (and screen (not (ffi:null-pointer-p screen)))
+                          (setf (own-screen-screen own) screen)
+                          ;; A public screen is born private.
+                          (intui:pub-screen-status screen 0)
+                          (return t)))
+                      (unless (= (ffi:peek-u32 code 0) +oserr-pub-not-unique+)
+                        (return (values nil (ffi:peek-u32 code 0))))
+                   finally (return (values nil +oserr-pub-not-unique+)))))
+      (ffi:free-foreign code))))
+
+(defun open-own-screen (editor)
+  "The editor's own screen as the settings describe it, an OWN-SCREEN --
+in the Workbench's mode when the one picked does not open (the monitor
+changed) -- or NIL; what went wrong is the echo area's."
+  (let ((own (make-own-screen)) (attr nil))
+    (when *screen-font*
+      (destructuring-bind (name size) *screen-font*
+        (setq attr (ffi:alloc-foreign +text-attr-size+))
+        (push attr (own-screen-buffers own))
+        (fill-text-attr attr (own-screen-string own (font-file-name name)) size)
+        ;; Intuition takes fonts from memory only: opened from disk here
+        ;; and held for as long as the screen is there.
+        (setf (own-screen-font own) (open-attr-font attr))
+        (unless (own-screen-font own)
+          (setq attr nil)
+          (setf (mui-editor-theme-note editor)
+                (format nil "Cannot open ~A at ~D pixels; the screen has the Workbench's font"
+                        name size)))))
+    (multiple-value-bind (ok code) (try-own-screen own *screen-mode* attr)
+      (cond (ok own)
+            ((and *screen-mode* (try-own-screen own nil attr))
+             (setf (mui-editor-theme-note editor)
+                   (format nil "The screen mode picked does not open (error ~D); this is the Workbench's"
+                           code))
+             own)
+            (t
+             (free-own-screen own)
+             (setf (mui-editor-theme-note editor)
+                   (format nil "Cannot open a screen (error ~D); the windows are on the default one"
+                           code))
+             nil)))))
+
+(defun window-screen (editor)
+  "The screen the windows are given, or NIL for MUI's choice."
+  (or (mui-editor-pub-screen editor)
+      (let ((own (mui-editor-own-screen editor)))
+        (and own (own-screen-screen own)))))
+
+(defun take-screen (editor)
+  "The screen *EDITOR-SCREEN* asks for, opened or locked."
+  (cond ((eq *editor-screen* :own)
+         (setf (mui-editor-own-screen editor) (open-own-screen editor)))
+        (*editor-screen*
+         (let ((screen (ffi:with-foreign-string (name *editor-screen*)
+                         (intui:lock-pub-screen name))))
+           (if (or (null screen) (ffi:null-pointer-p screen))
+               (setf (mui-editor-theme-note editor)
+                     (format nil "No public screen named ~A; the windows are on the default one"
+                             *editor-screen*))
+               (setf (mui-editor-pub-screen editor) screen))))))
+
+(defun release-screen (editor)
+  "The screen given back, with no window of ours on it."
+  (when (mui-editor-pub-screen editor)
+    (intui:unlock-pub-screen nil (mui-editor-pub-screen editor))
+    (setf (mui-editor-pub-screen editor) nil))
+  (when (mui-editor-own-screen editor)
+    (push (mui-editor-own-screen editor) (mui-editor-stale-screens editor))
+    (setf (mui-editor-own-screen editor) nil))
+  (setf (mui-editor-stale-screens editor)
+        (remove-if #'close-own-screen (mui-editor-stale-screens editor))))
+
+(defun release-screens-at-exit (editor)
+  "Every screen of ours closed; one that another program still has a
+window on is asked about, since nobody closes it after us."
+  (release-screen editor)
+  (loop while (and (mui-editor-stale-screens editor)
+                   (eql 1 (mui:request nil nil "Clamacs" "_Retry|_Leave it open" "%s"
+                                       "Another program still has a window on Clamacs' screen.
+Close that window, then pick Retry.")))
+        do (release-screen editor)))
+
+(defun screen-size (screen)
+  "SCREEN's width and height, the default public screen's for NIL."
+  (flet ((size (s) (values (ffi:peek-u16 s +screen-width-offset+)
+                           (ffi:peek-u16 s +screen-height-offset+))))
+    (if screen
+        (size screen)
+        (let ((default (intui:lock-pub-screen nil)))
+          (if (or (null default) (ffi:null-pointer-p default))
+              (values 640 200)
+              (unwind-protect (size default)
+                (intui:unlock-pub-screen nil default)))))))
+
+(defun open-window (editor window)
+  "WINDOW, closed until now, opened on the editor's screen.  The one way
+any window of the editor is opened."
+  (unless (window-open-p window)
+    (mui:set-attrs window m:+muia-window-screen+ (window-screen editor)))
+  (mui:set-attrs window m:+muia-window-open+ t))
+
+(defun set-window-place (window place)
+  "The closed WINDOW's PLACE: a list of left, top, width and height."
+  (destructuring-bind (left top width height) place
+    (mui:set-attrs window
+                   m:+muia-window-left-edge+ left m:+muia-window-top-edge+ top
+                   m:+muia-window-width+ width m:+muia-window-height+ height)))
+
+(defun window-screen-name (window)
+  "The title of the screen WINDOW is open on, or NIL: what a run reads."
+  (let ((screen (mui:get-attr-pointer m:+muia-window-screen+ window)))
+    (and screen (not (ffi:null-pointer-p screen))
+         (let ((title (ffi:peek-pointer screen 26))) ; Screen.DefaultTitle
+           (and title (not (ffi:null-pointer-p title))
+                (ffi:foreign-to-string title))))))
+
+(defun front-screen (editor)
+  "The active document's screen in front of the others."
+  (let* ((doc (active-document editor))
+         (screen (and doc (window-open-p (mdoc-window doc))
+                      (mui:get-attr-pointer m:+muia-window-screen+ (mdoc-window doc)))))
+    (when (and screen (not (ffi:null-pointer-p screen)))
+      (intui:screen-to-front screen))))
+
+(defmethod editor-apply-screen ((editor mui-editor))
+  "At the next turn of the event loop (SCREEN-SYNC)."
+  (when (mui-editor-app editor)
+    (setf (mui-editor-screen-dirty editor) t)))
+
+(defun editor-windows (editor)
+  "Every window object of the editor's: the documents', then the others."
+  (append (remove nil (mapcar #'mdoc-window (live-documents editor)))
+          (remove nil (list (mui-editor-errors-window editor) (mui-editor-dbg-window editor)
+                            (mui-editor-insp-window editor) (mui-editor-about-window editor)))))
+
+(defun screen-sync (editor)
+  "The windows onto the screen the settings ask for.  The documents keep
+what THEME-REPAINT keeps -- text, undo, geometry, the geometry cut to the
+new screen -- and are recoloured, since a screen of another depth may show
+the theme otherwise."
+  (when (and (mui-editor-screen-dirty editor) (mui-editor-app editor)
+             (not (editor-quitting editor)))
+    (setf (mui-editor-screen-dirty editor) nil)
+    (let ((active (active-document editor))
+          (open (loop for window in (editor-windows editor)
+                      for place = (multiple-value-list (window-geometry window))
+                      when (first place) collect (cons window place)))
+          (colours '()))
+      (flet ((open-all ()
+               (multiple-value-bind (width height) (screen-size (window-screen editor))
+                 (flet ((fit (place)
+                          (destructuring-bind (l top w h) place
+                            (multiple-value-list (fit-window l top w h width height)))))
+                   (dolist (doc (live-documents editor))
+                     (when (first (mdoc-hidden-geometry doc))
+                       (setf (mdoc-hidden-geometry doc) (fit (mdoc-hidden-geometry doc)))))
+                   (dolist (entry open)
+                     (unless (window-open-p (car entry))
+                       (set-window-place (car entry) (fit (cdr entry)))
+                       (open-window editor (car entry))))))))
+        (dolist (entry open)
+          (mui:set-attrs (car entry) m:+muia-window-open+ nil))
+        (release-screen editor)
+        (take-screen editor)
+        ;; What the theme paints there, onto the objects while none is
+        ;; set up.
+        (setf (mui-editor-screen-depth editor) nil)
+        (ensure-theme-plan editor)
+        (dolist (doc (live-documents editor))
+          (let ((object (mdoc-text doc)))
+            (when object
+              (let* ((data (text-instance-data editor object))
+                     (what (cond ((doc-lisp-mode doc) :colour)
+                                 ((text-background-owned-p data) :clear))))
+                (apply-text-background editor data object doc)
+                (if (assoc (mdoc-window doc) open)
+                    (push (cons doc what) colours)
+                    (setf (mdoc-repaint-owed doc) (or what (mdoc-repaint-owed doc))))))))
+        (open-all)
+        ;; A screen MUI will not open a window on (too small for it, say)
+        ;; must not leave the user without one.
+        (when (and (window-screen editor)
+                   (notevery (lambda (entry) (window-open-p (car entry))) open))
+          (dolist (entry open)
+            (mui:set-attrs (car entry) m:+muia-window-open+ nil))
+          (release-screen editor)
+          (setf (mui-editor-theme-note editor)
+                "A window does not open on that screen; the windows are on the default one")
+          (open-all))
+        (loop for (doc . what) in colours
+              do (repaint-text-colours doc what))
+        (when (and active (not (doc-closing active)))
+          (doc-activate active))
+        (front-screen editor)
+        (when (mui-editor-stale-screens editor)
+          (setf (mui-editor-theme-note editor)
+                "The old screen stays open: another program has a window on it"))
+        (show-theme-note editor (active-document editor))))))
+
+(defun fall-back-to-default-screen (editor doc)
+  "DOC's window, new, does not open on the editor's screen (too small for
+it, say): the screen is given back and DOC's window opened on the default
+one, so that a saved setting cannot keep the editor from starting.  Any
+window already up moves there with it, as in SCREEN-SYNC."
+  (let ((open (loop for window in (editor-windows editor)
+                    when (and (not (eq window (mdoc-window doc)))
+                              (window-open-p window))
+                      collect (cons window
+                                    (multiple-value-list (window-geometry window)))))
+        (colours '()))
+    (dolist (entry open)
+      (mui:set-attrs (car entry) m:+muia-window-open+ nil))
+    (release-screen editor)
+    ;; The plan again, from the default screen's depth, onto the objects
+    ;; while none is set up.
+    (setf (mui-editor-screen-depth editor) nil)
+    (ensure-theme-plan editor)
+    (dolist (each (adjoin doc (live-documents editor)))
+      (let ((object (mdoc-text each)))
+        (when object
+          (let* ((data (text-instance-data editor object))
+                 (what (cond ((doc-lisp-mode each) :colour)
+                             ((text-background-owned-p data) :clear))))
+            (apply-text-background editor data object each)
+            (cond ((eq each doc))       ; nothing to recolour yet
+                  ((assoc (mdoc-window each) open)
+                   (push (cons each what) colours))
+                  (t
+                   (setf (mdoc-repaint-owed each)
+                         (or what (mdoc-repaint-owed each)))))))))
+    (multiple-value-bind (width height) (screen-size nil)
+      (dolist (entry open)
+        (destructuring-bind (left top w h) (cdr entry)
+          (set-window-place (car entry)
+                            (multiple-value-list
+                             (fit-window left top w h width height))))
+        (open-window editor (car entry))))
+    (open-window editor (mdoc-window doc))
+    (loop for (each . what) in colours
+          do (repaint-text-colours each what))
+    (setf (mui-editor-theme-note editor)
+          "A window does not open on that screen; the windows are on the default one")))
+
+(defmethod editor-public-screens ((editor mui-editor))
+  (let ((names '())
+        (node (ffi:peek-pointer (intui:lock-pub-screen-list) 0)))
+    (unwind-protect
+         ;; An Exec list: the tail node is the one without a successor.
+         (loop for next = (ffi:peek-pointer node 0)
+               until (or (null next) (ffi:null-pointer-p next))
+               do (push (ffi:foreign-to-string (ffi:peek-pointer node +ln-name-offset+)) names)
+                  (setq node next))
+      (intui:unlock-pub-screen-list))
+    (nreverse names)))
 
 ;;; ------------------------------------------------------------------
 ;;; Perspectives (perspective.lisp): a window hidden is a closed window
@@ -1260,7 +1639,7 @@ START), never from a hook."
                                         m:+muia-window-left-edge+ left m:+muia-window-top-edge+ top
                                         m:+muia-window-width+ width m:+muia-window-height+ height))))
                    (setf (mdoc-hidden-geometry doc) nil)
-                   (mui:set-attrs window m:+muia-window-open+ t)
+                   (open-window editor window)
                    (let ((owed (mdoc-repaint-owed doc)))
                      (setf (mdoc-repaint-owed doc) nil)
                      (repaint-text-colours doc owed))
@@ -2292,6 +2671,51 @@ the drawer back)."
          (concatenate 'string drawer file))
         (t (concatenate 'string drawer "/" file))))
 
+(defun ask-asl (kind read &rest tags)
+  "The ASL requester KIND through MUI: READ's values on the requester once the user accepts, else NIL."
+  (let ((req (mui:with-tags (none) (m:mui-alloc-asl-request kind none))))
+    (when (and req (not (ffi:null-pointer-p req)))
+      (unwind-protect
+           (amiga.boopsi::%with-tags (array tags)
+             (when (m:mui-asl-request req array)
+               (funcall read req)))
+        (m:mui-free-asl-request req)))))
+
+(defmethod doc-ask-font ((doc mui-document) title name size fixed)
+  (ffi:with-foreign-string (ftitle title)
+    (ffi:with-foreign-string (fname (if name (font-file-name name) ""))
+      (ask-asl asl:+asl-font-request+
+               (lambda (req)
+                 ;; struct FontRequester.fo_Attr at 8: ta_Name, ta_YSize
+                 (values (ffi:foreign-to-string (ffi:peek-pointer req 8))
+                         (ffi:peek-u16 req 12)))
+               asl:+aslfo-window+ (mui:get-attr-pointer m:+muia-window-window+ (mdoc-window doc))
+               asl:+aslfo-title-text+ ftitle
+               (if name asl:+aslfo-initial-name+ +tag-ignore+) fname
+               (if size asl:+aslfo-initial-size+ +tag-ignore+) (or size 0)
+               asl:+aslfo-min-height+ *font-size-min*
+               asl:+aslfo-max-height+ *font-size-max*
+               asl:+aslfo-fixed-width-only+ fixed))))
+
+(defmethod doc-ask-screen-mode ((doc mui-document) title mode)
+  (ffi:with-foreign-string (ftitle title)
+    (flet ((when-mode (tag) (if mode tag +tag-ignore+)))
+      (destructuring-bind (&optional (id 0) (width 0) (height 0) (depth 0)) mode
+        (ask-asl asl:+asl-screen-mode-request+
+                 (lambda (req)
+                   ;; struct ScreenModeRequester
+                   (list (ffi:peek-u32 req 0) (ffi:peek-u32 req 4)
+                         (ffi:peek-u32 req 8) (ffi:peek-u16 req 12)))
+                 asl:+aslsm-window+ (mui:get-attr-pointer m:+muia-window-window+ (mdoc-window doc))
+                 asl:+aslsm-title-text+ ftitle
+                 asl:+aslsm-do-width+ t asl:+aslsm-do-height+ t asl:+aslsm-do-depth+ t
+                 ;; Below this no window of the editor fits.
+                 asl:+aslsm-min-width+ 320 asl:+aslsm-min-height+ 200
+                 (when-mode asl:+aslsm-initial-display-id+) id
+                 (when-mode asl:+aslsm-initial-display-width+) width
+                 (when-mode asl:+aslsm-initial-display-height+) height
+                 (when-mode asl:+aslsm-initial-display-depth+) depth)))))
+
 (defun choice-label (choice)
   "A keyword's button label, `_' marking its key; a string (a system's
 name) is its own, with no key -- and an `_' in it would mark one, so it
@@ -2451,7 +2875,7 @@ window; NIL when it is NIL or not open."
 ;;; shape and the two project groups (the open projects at the tail of
 ;;; the Project menu, the Recent Projects submenu), one mechanism below.
 (defmethod editor-dynamic-groups ((editor mui-editor))
-  '(:buffers :themes :cursor :projects :recent))
+  '(:buffers :screen :themes :cursor :projects :recent))
 
 (defun build-menustrip (editor)
   "The strip from the table, or NIL -- with the reason on the console --
@@ -2777,7 +3201,7 @@ leaves the keyboard where it was (the smoke run types on)."
                    (store-string (mui-editor-about-amilisp-buf editor)
                                  (about-amilisp-line editor)))
     (mui:set-attrs window m:+muia-window-activate+ (and activate t))
-    (mui:set-attrs window m:+muia-window-open+ t)
+    (open-window editor window)
     window))
 
 (defmethod editor-show-about ((editor mui-editor) doc)
@@ -2880,7 +3304,7 @@ GetAttr hands back unsigned)."
     (editor-select-diagnostic editor nil)
     (mui:set-attrs list m:+muia-list-quiet+ nil)
     (when (or open rows)
-      (mui:set-attrs window m:+muia-window-open+ t))))
+      (open-window editor window))))
 
 (defmethod editor-select-diagnostic ((editor mui-editor) row)
   (let ((list (mui-editor-errors-list editor)))
@@ -3064,7 +3488,7 @@ on MUI 3.8)."
                    (store-string (mui-editor-dbg-title-buf editor)
                                  (format nil "clamacs debugger (level ~D)" (debugger-level dbg))))
     ;; Opened, not activated: `M-x clamacs-debugger' gives it the focus.
-    (mui:set-attrs window m:+muia-window-open+ t)))
+    (open-window editor window)))
 
 (defmethod editor-debugger-close ((editor mui-editor))
   (let ((window (mui-editor-dbg-window editor)))
@@ -3073,7 +3497,7 @@ on MUI 3.8)."
 
 (defmethod editor-debugger-raise ((editor mui-editor))
   (let ((window (ensure-debugger-window editor)))
-    (mui:set-attrs window m:+muia-window-open+ t)
+    (open-window editor window)
     (mui:set-attrs window m:+muia-window-activate+ t)))
 
 (defmethod editor-debugger-frames ((editor mui-editor) rows)
@@ -3164,7 +3588,7 @@ on MUI 3.8)."
                                  (format nil "clamacs inspector: ~A" (inspector-type insp))))
     (mui:set-attrs (mui-editor-insp-back-btn editor) m:+muia-disabled+
                    (<= (inspector-depth insp) 1))
-    (mui:set-attrs window m:+muia-window-open+ t)
+    (open-window editor window)
     (mui:set-attrs window m:+muia-window-activate+ t)))
 
 (defun dispose-inspector-window (editor)
@@ -3357,8 +3781,11 @@ it from running under the vertical one."
   (notify-hook editor (mdoc-text doc) +tea-cursor-y+ :every-time :cursor doc)
   (notify-hook editor (mdoc-text doc) +tea-cursor-x+ :every-time :cursor doc)
   (notify-hook editor (mdoc-text doc) +tea-contents-changed+ t :changed doc)
-  (mui:set-attrs (mdoc-window doc) m:+muia-window-open+ t)
-  (when (zerop (or (mui:get-attr m:+muia-window-open+ (mdoc-window doc)) 0))
+  (open-window editor (mdoc-window doc))
+  (when (and (not (window-open-p (mdoc-window doc)))
+             (window-screen editor))
+    (fall-back-to-default-screen editor doc))
+  (unless (window-open-p (mdoc-window doc))
     (error "Clamacs: the document window would not open."))
   ;; MUI opens a window with no active object.
   (doc-activate doc)
@@ -3648,6 +4075,7 @@ quit.  True when the last window is gone and the loop must leave."
   ;; The perspectives' windows first: a window to hide is not reopened
   ;; for a theme, and one to show takes the theme at its open.
   (shown-sync editor)
+  (screen-sync editor)
   (theme-repaint editor)
   ;; The display follows a wake that ran editor code -- a return id, a
   ;; mailbox drain, a key or a hook (AFTER-COMMAND counts them) -- at once
@@ -3753,6 +4181,8 @@ function: an image is saved before it runs and restores into it."
            (setup-mailbox editor)
            (unwind-protect
                 (progn
+                  ;; The screen the init file asks for, before a window
+                  (take-screen editor)
                   ;; The saved perspectives listed, their files waiting
                   ;; for the user's pick (perspective.lisp); the window a
                   ;; start always opened.
@@ -3784,7 +4214,10 @@ function: an image is saved before it runs and restores into it."
                     ;; the wire's first reply picked, before the first
                     ;; key.
                     (shown-sync editor)
+                    (screen-sync editor)
                     (theme-repaint editor)
+                    (when (window-screen editor)
+                      (front-screen editor))
                     (run-loop editor)))
              ;; Order: no more calls from the other threads (waiters are
              ;; woken with the shutdown answer), then the port and the
@@ -3814,6 +4247,8 @@ function: an image is saved before it runs and restores into it."
              ;; The text size's font, now that no object draws with it
              (close-text-font editor)
              (free-text-font-buffers editor)
+             ;; ... and the screen, now that no window is on it
+             (release-screens-at-exit editor)
              ;; The dynamic groups' items went with it; their titles are ours.
              (dolist (group (mui-editor-dyn-groups editor))
                (dolist (entry (dyn-group-items group))

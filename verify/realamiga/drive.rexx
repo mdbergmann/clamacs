@@ -480,6 +480,55 @@ IF RESULT = '> Block Cursor' THEN
     SAY 'OK the cursor is a block again'
 ELSE
     SAY 'FAIL after the second pick CURSOR gave' TRANSLATE(RESULT, '|', NL)
+/* The Screen submenu (lisp/screen.lisp).  Its items are commands; a pick
+** moves the open windows to the editor's own screen and back from the
+** event loop (SCREEN-SYNC), and writes the init file beside the others.
+** A proportional font is refused as the text area's. */
+'SCREEN'
+B = RESULT
+IF LEFT(B, 16) = '> Default Screen' & POS('  Own Screen', B) > 0 THEN
+    SAY 'OK the Screen submenu lists its items, Default Screen ticked'
+ELSE
+    SAY 'FAIL SCREEN gave' TRANSLATE(B, '|', NL)
+/* ... and in the strip itself: the port lists a group drawn or not. */
+'EVAL (length (clamacs::dyn-group-items (find :screen (clamacs::mui-editor-dyn-groups clamacs::*editor*) :key (function clamacs::dyn-group-which))))'
+IF DATATYPE(RESULT, 'W') & RESULT >= 7 THEN
+    SAY 'OK the menu strip has the Screen submenu,' RESULT 'items'
+ELSE
+    SAY 'FAIL the Screen submenu of the menu strip holds' RESULT
+'SCREEN Own Screen'
+'STATUS'
+'EVAL (clamacs::window-screen-name (clamacs::mdoc-window (clamacs::active-document clamacs::*editor*)))'
+IF POS('Clamacs', RESULT) > 0 THEN
+    SAY 'OK the window moved to the own screen'
+ELSE
+    SAY 'FAIL after SCREEN Own Screen the window is on' RESULT
+'EVAL (clamacs::screen-mode #x7FFF0000 :width 640 :height 480 :depth 8 :save nil)'
+'STATUS'
+IF POS('does not open', RESULT) > 0 THEN
+    SAY 'OK a mode that does not exist fell back to the Workbench mode'
+ELSE
+    SAY 'FAIL after an impossible screen mode the echo area says' RESULT
+'EVAL (clamacs::screen-mode nil :save nil)'
+'EVAL (clamacs::editor-font "helvetica.font" :save nil)'
+'STATUS'
+IF POS('not a fixed-width font', RESULT) > 0 THEN
+    SAY 'OK a proportional editor font is refused'
+ELSE
+    SAY 'FAIL after a proportional editor font the echo area says' RESULT
+'EVAL (clamacs::editor-font nil :save nil)'
+'EVAL (clamacs::read-file-text "T:clamacs-drive-rc")'
+IF POS('(editor-screen :own)', RESULT) > 0 THEN
+    SAY 'OK the pick wrote (editor-screen :own)'
+ELSE
+    SAY 'FAIL after the pick the init file holds' RESULT
+'SCREEN Default Screen'
+'STATUS'
+'EVAL (list (clamacs::window-screen clamacs::*editor*) (clamacs::mui-editor-stale-screens clamacs::*editor*))'
+IF POS('(NIL NIL)', RESULT) > 0 THEN
+    SAY 'OK the window is back and the own screen is closed'
+ELSE
+    SAY 'FAIL after SCREEN Default Screen the screens are' RESULT
 'EVAL (progn (clamacs::refresh-user-paths) (clamacs::delete-quietly "T:clamacs-drive-rc") clamacs::*init-file*)'
 END /* AMILISP ~= '' & PHASE >= 5: the Buffers and View menus */
 
