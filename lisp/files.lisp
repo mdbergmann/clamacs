@@ -125,11 +125,20 @@ Both frontends' DOC-SET-TITLE go through it; a tab or the Buffers menu
 keeps the name."
   (or (doc-path doc) title))
 
+(defparameter *lisp-init-files* '(".clamacsrc" ".amilisprc" ".clamigarc")
+  "Files of Lisp forms without an extension that says so: the init files
+of the editor and of amilisp, its old name's included.")
+
 (defun lisp-path-p (path)
+  "Is PATH a file of Lisp, by its extension or as one of
+*LISP-INIT-FILES* -- which are looked up whatever the case, as the Amiga's
+file systems do?"
   (let ((dot (position #\. path :from-end t)))
     (and dot
-         (member (subseq path dot) '(".lisp" ".lsp" ".cl" ".asd")
-                 :test #'string=)
+         (or (member (subseq path dot) '(".lisp" ".lsp" ".cl" ".asd")
+                     :test #'string=)
+             (member (path-basename path) *lisp-init-files*
+                     :test #'string-equal))
          t)))
 
 (defun doc-holds-file-p (doc)

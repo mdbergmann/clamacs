@@ -122,9 +122,12 @@
 ;;; block's and the text's, which the theme answers, and the cursor's
 ;;; width -- a LONG, 1 to 5 pixels or 6 for the width of the character
 ;;; under it, the class's default -- which the BLOCK-CURSOR setting
-;;; answers (TEXT-GET-CONFIG-ITEM).
+;;; answers (TEXT-GET-CONFIG-ITEM).  The fixed-width font is a STRPTR,
+;;; `name/size', and the way to a font on a class before 15.55, which
+;;; ignores MUIA_Font (TEXT-FONT-ITEM).
 (defconstant +tecfg-cursor-color+ #xad000054)
 (defconstant +tecfg-cursor-width+ #xad000056)
+(defconstant +tecfg-fixed-font+ #xad000057)
 (defconstant +tecfg-marked-color+ #xad00005a)
 (defconstant +tecfg-text-color+ #xad00005f)
 (defconstant +cursor-width-block+ 6)
@@ -213,6 +216,7 @@
 ;; struct TextAttr (graphics/text.h): ta_Name, ta_YSize, ta_Style, ta_Flags
 (defconstant +text-attr-size+ 8)
 (defconstant +font-name-size+ 64)
+(defconstant +font-item-size+ 72)   ; the name, `/' and the size
 ;; struct FileRequester (libraries/asl.h)
 (defconstant +fr-file-offset+ 4)
 (defconstant +fr-drawer-offset+ 8)
@@ -468,6 +472,8 @@ acting, exactly as TextEditor.mcc does before its own self-insert."
   ;; editor font's (screen.lisp), or both.
   (font-name nil) (font-default-size nil) font (font-shown nil)
   font-attr font-name-buf (font-dirty nil)
+  ;; The same font as the class's prefs name it (TEXT-FONT-ITEM)
+  font-item-buf
   ;; The screen (screen.lisp, SCREEN-SYNC): our own, or the lock on a
   ;; public one; screens of ours another program keeps open; and whether
   ;; the windows are owed a move
@@ -560,7 +566,10 @@ init file may open what it likes.")
    ;; that came while it was closed owes the next open (:COLOUR / :CLEAR)
    (shown :initform t :accessor mdoc-shown)
    (hidden-geometry :initform nil :accessor mdoc-hidden-geometry)
-   (repaint-owed :initform nil :accessor mdoc-repaint-owed)))
+   (repaint-owed :initform nil :accessor mdoc-repaint-owed)
+   ;; The document changed mode (DOC-LISP-MODE-CHANGED): its colours are
+   ;; owed to the next THEME-REPAINT
+   (mode-changed :initform nil :accessor mdoc-mode-changed)))
 
 (defun object-document (editor object)
   (gethash (object-address object) (mui-editor-objects editor)))
@@ -720,11 +729,12 @@ object to carry it -- the caller repaints at once then."
 ;;; its SetBlock colours index -- ten pens obtained on the screen's
 ;;; colour map at Setup, released at Cleanup -- and a MUIA_Background,
 ;;; which it keeps (FLG_OwnBackground) instead of its configured one; the
-;;; text colour has no attribute, so plain text is painted with the
-;;; theme's text pen by the clear every recolour makes (COLOUR-VALUE).  The
-;;; cursor and the selection are prefs items the class asks its object for
-;;; (TEXT-GET-CONFIG-ITEM answers the theme's where the background is the
-;;; theme's); the chrome stays the user's MUI prefs.  What
+;;; text colour, the cursor and the selection are prefs items the class
+;;; asks its object for (TEXT-GET-CONFIG-ITEM answers the theme's where the
+;;; background is the theme's).  Every document has them, in Lisp mode or
+;;; not: a plain file is drawn in the theme's text colour by the class
+;;; itself, a Lisp one by the clear every recolour makes (COLOUR-VALUE).
+;;; The chrome stays the user's MUI prefs.  What
 ;;; the theme and the screen's depth decide is settled once, at the first
 ;;; Setup (THEME-PLAN), and again at every EDITOR-APPLY-THEME.
 
@@ -821,9 +831,9 @@ once."
     (ffi:poke-u32 data 0 +text-pens-held-offset+)))
 
 (defun text-background-wanted (editor doc)
-  "Does the plan give DOC's text object the theme's background?  Only a
-Lisp-mode document, and only where the theme paints one."
-  (and doc (doc-lisp-mode doc) (mui-editor-bg-spec editor) t))
+  "Does the plan give DOC's text object the theme's background?  Every
+document's, where the theme paints one."
+  (and doc (mui-editor-bg-spec editor) t))
 
 (defun text-background-owned-p (data)
   "Does the text object with instance data DATA hold the theme's background?"
@@ -833,11 +843,10 @@ Lisp-mode document, and only where the theme paints one."
   (mui:inst-data (mui:custom-class-class (mui-editor-textclass editor)) object))
 
 (defun apply-text-background (editor data object doc)
-  "The theme's background on OBJECT when DOC is in Lisp mode -- where the
-colouring paints every line in the theme's text colour; a document that is
-not keeps the class's own colours, like the chrome -- and the standard
-text background back where this object had the theme's before.  Only on
-an object that is not set up: MUI 3.8 does not repaint one that is."
+  "The theme's background on OBJECT, DOC's, where the theme paints one,
+and the standard text background back where this object had the theme's
+before.  Only on an object that is not set up: MUI 3.8 does not repaint
+one that is."
   (let ((want (text-background-wanted editor doc))
         (own (text-background-owned-p data)))
     (cond (want
@@ -854,23 +863,24 @@ depth.  A window's Setup checks it against the screen it really opened on."
     (setf (mui-editor-screen-depth editor) (default-screen-depth editor))
     (theme-plan editor)))
 
-(defun text-creation-background-p (editor lisp-mode)
-  "Is a text object made now for a document in LISP-MODE given the theme's
-background?  BUILD-WINDOW records it in the object (the owned flag) when it
-was, so that a plan the first Setup corrects can take it away again."
+(defun text-creation-background-p (editor)
+  "Is a text object made now given the theme's background?  BUILD-WINDOW
+records it in the object (the owned flag) when it was, so that a plan the
+first Setup corrects can take it away again."
   (ensure-theme-plan editor)
-  (and lisp-mode (mui-editor-bg-spec editor) t))
+  (and (mui-editor-bg-spec editor) t))
 
-(defun text-creation-tags (editor lisp-mode)
+(defun text-creation-tags (editor)
   "The theme's background as a creation tag of a text object -- the way
 the class takes it for sure (an Area sets its background up at Setup from
-what it was given before) -- for a Lisp-mode document with a theme that
-paints one; and the font, always: MUIA_Font among the creation tags is
-what makes the class take the font as ours (FLG_OwnFont, set at OM_NEW
-alone), so a later set of the attribute on the closed object is honoured
-at its next Setup.  MUI's fixed font until the text size setting opened
-one of its own (TEXT-FONT-WANTED)."
-  (append (and (text-creation-background-p editor lisp-mode)
+what it was given before) -- with a theme that paints one; and the font,
+always: MUIA_Font among the creation tags is what makes the class take the
+font as ours (FLG_OwnFont, set at OM_NEW alone), so a later set of the
+attribute on the closed object is honoured at its next Setup.  MUI's fixed
+font until the text size setting opened one of its own (TEXT-FONT-WANTED).
+A class before 15.55 ignores the font tag and is given the font at Setup
+\(TEXT-FONT-ITEM)."
+  (append (and (text-creation-background-p editor)
                (list m:+muia-background+ (mui-editor-bg-buf editor)))
           (list m:+muia-font+ (text-font-wanted editor))))
 
@@ -881,18 +891,34 @@ one of its own (TEXT-FONT-WANTED)."
 ;;; (THEME-REPAINT).  The font is MUI's fixed font's, by name, at the
 ;;; wanted height, opened with diskfont.library and closed once no object
 ;;; draws with it any more.
+;;;
+;;; TextEditor.mcc honours MUIA_Font since 15.55 only (upstream a4bfeda6b,
+;;; August 2020); an older one -- 15.50 is on many systems -- draws with the
+;;; fixed font of its prefs whatever the attribute says, and the setting did
+;;; nothing there.  It asks its object for that prefs item at every Setup,
+;;; as it does for its colours, so the same font is given to it that way
+;;; too, by name (TEXT-FONT-ITEM).  A class that takes MUIA_Font never asks.
 
 (defun text-font-wanted (editor)
   "What MUIA_Font is set to: the font this frontend opened for the text
 size setting, else MUI's own fixed font."
   (or (mui-editor-font editor) m:+muiv-font-fixed+))
 
+(defun drawn-font (object)
+  "The struct TextFont OBJECT, a text object that is set up, draws with.
+The class's own answer: a class before 15.55 opens its font itself, and
+the object's _font() is then another one."
+  (let ((font (mui:get-attr-pointer m:+muia-font+ object)))
+    (if (or (null font) (ffi:null-pointer-p font))
+        (mui:area-font object)
+        font)))
+
 (defun learn-text-font (editor object)
-  "MUI's fixed font, as OBJECT's Setup resolved it, when it is not known
-yet: its name and height.  A text size in force before the first window
+  "The fixed font OBJECT draws with by default, when it is not known yet,
+as its Setup resolved it: its name and height.  A text size in force before the first window
 is applied now that the font to size is known."
   (unless (mui-editor-font-name editor)
-    (let ((font (mui:area-font object)))
+    (let ((font (drawn-font object)))
       (when (and font (not (ffi:null-pointer-p font)))
         (let ((name (ffi:peek-pointer font +tf-name-offset+)))
           (unless (ffi:null-pointer-p name)
@@ -964,7 +990,15 @@ NIL before: what a run reads back."
   (let* ((object (mdoc-text doc))
          (ri (and object (mui:area-render-info object))))
     (and ri (not (ffi:null-pointer-p ri))
-         (ffi:peek-u16 (mui:area-font object) +tf-ysize-offset+))))
+         (ffi:peek-u16 (drawn-font object) +tf-ysize-offset+))))
+
+(defun text-font-name-shown (doc)
+  "The name of the font DOC's text area draws with, from Setup on, or NIL
+before: what a run reads back."
+  (let* ((object (mdoc-text doc))
+         (ri (and object (mui:area-render-info object))))
+    (and ri (not (ffi:null-pointer-p ri))
+         (ffi:foreign-to-string (ffi:peek-pointer (drawn-font object) +tf-name-offset+)))))
 
 (defmethod editor-apply-font-size ((editor mui-editor) size)
   "Applied at the next repaint from the event loop (THEME-REPAINT): the
@@ -1013,6 +1047,8 @@ used, which the echo area says."
            (multiple-value-bind (font reason) (open-text-font editor (car want) (cdr want))
              (cond (font
                     (setf (mui-editor-font-shown editor) want)
+                    (store-text (mui-editor-font-item-buf editor) +font-item-size+
+                                (font-item-text (car want) (cdr want)))
                     (values t font (mui-editor-font editor)))
                    (t
                     (setf (mui-editor-theme-note editor) reason)
@@ -1074,12 +1110,16 @@ an object that holds the theme's background -- the class's default cursor
 is MUI's shine pen, white on a light theme's white, and its text pen
 MUI's, black on a dark theme's background in every line the colouring has
 not painted yet -- and whatever the user's
-prefs say on any other, as for every other item.  The cursor's width is
-the one item answered on EVERY text object: it is the editor's setting
-\(TEXT-CURSOR-WIDTH-ITEM), not the theme's."
+prefs say on any other, as for every other item.  The cursor's width and
+the font are answered on EVERY text object: they are the editor's
+settings (TEXT-CURSOR-WIDTH-ITEM, TEXT-FONT-ITEM), not the theme's."
   (let ((id (ffi:peek-u32 message +gci-id-offset+)))
-    (if (= id +tecfg-cursor-width+)
-        (text-cursor-width-item editor class object message)
+    (cond
+      ((= id +tecfg-cursor-width+)
+       (text-cursor-width-item editor class object message))
+      ((= id +tecfg-fixed-font+)
+       (text-font-item editor class object message))
+      (t
         (let ((buf (cond ((= id +tecfg-cursor-color+)
                           (and (mui-editor-cursor-spec editor) (mui-editor-cursor-buf editor)))
                          ((= id +tecfg-marked-color+)
@@ -1091,7 +1131,19 @@ the one item answered on EVERY text object: it is the editor's setting
                 (when (/= storage 0)
                   (ffi:poke-u32 (ffi:make-foreign-pointer storage) (object-address buf) 0))
                 1)
-              (mui:do-super-method class object message))))))
+              (mui:do-super-method class object message)))))))
+
+(defun text-font-item (editor class object message)
+  "MUICFG_TextEditor_FixedFont for a text object at Setup: the font the
+settings ask for, while this frontend has one open (TEXT-FONT-WANTED), else
+the user's prefs.  Asked by a class before 15.55 alone, which draws with it
+and opens and closes the font itself."
+  (let ((storage (ffi:peek-u32 message +gci-storage-offset+)))
+    (cond ((and (mui-editor-font editor) (/= storage 0))
+           (ffi:poke-u32 (ffi:make-foreign-pointer storage)
+                         (object-address (mui-editor-font-item-buf editor)) 0)
+           1)
+          (t (mui:do-super-method class object message)))))
 
 (defun text-cursor-width-item (editor class object message)
   "MUICFG_TextEditor_CursorWidth for a text object at Setup: 6 -- the
@@ -1137,19 +1189,30 @@ first window that window's Setup paints it."
     (setf (mui-editor-theme-dirty editor) t)))
 
 (defmethod doc-lisp-mode-changed ((doc mui-document))
-  "The background follows the mode: the theme's on a Lisp-mode document,
-the class's own otherwise -- at the next repaint, of this window alone."
+  "The colours follow the mode at the next repaint, of this document
+alone: the tokens painted, or taken off."
   (let ((editor (doc-editor doc)))
     (when (mui-editor-app editor)
+      (setf (mdoc-mode-changed doc) t)
       (note-background-dirty editor))))
 
 (defun note-background-dirty (editor)
-  "A text object's background is not what the plan wants for it (its
-document changed mode; its Setup found another screen): THEME-REPAINT is
-owed, for the windows that is true of and no others.  A repaint of every
-window already owed (T: a theme, a font) stays that."
+  "A text object is not what the plan wants for it (its document changed
+mode; its Setup found another screen): THEME-REPAINT is owed, for the
+documents that is true of and no others.  A repaint of every window already
+owed (T: a theme, a font) stays that."
   (unless (mui-editor-theme-dirty editor)
     (setf (mui-editor-theme-dirty editor) :background)))
+
+(defun repaint-wanted (doc)
+  "What DOC's colours need for its mode (REPAINT-TEXT-COLOURS), and the
+change of mode is accounted for: :COLOUR in Lisp mode, :CLEAR when it has
+left it, whose token colours no recolour takes off, else NIL: a plain
+document is drawn in the class's text pen, which Setup settled."
+  (let ((changed (mdoc-mode-changed doc)))
+    (setf (mdoc-mode-changed doc) nil)
+    (cond ((doc-lisp-mode doc) :colour)
+          (changed :clear))))
 
 (defun window-open-p (window)
   (and window (/= 0 (or (mui:get-attr m:+muia-window-open+ window) 0))))
@@ -1162,13 +1225,12 @@ and a changed colour map repaints nothing either; the close runs Cleanup
 (the pens released), the background is set on the object while it is not
 set up -- as at creation, where the class takes it for sure -- and the
 open runs Setup (the theme's pens obtained) and redraws.  Then every
-Lisp-mode document is recoloured -- and one that left Lisp mode with the
-theme's background, which the colouring no longer runs on, is cleared of
-the colours it was painted in -- and the active window made active again.
-When all that is owed is a background (NOTE-BACKGROUND-DIRTY: `C-x C-w'
-took a buffer out of Lisp mode) only the windows whose background is not
-the plan's are reopened: the others have nothing to repaint, and a save
-that blinked every window was a finding of 2026-10-04.
+Lisp-mode document is recoloured and the active window made active again.
+When it is not every window's (NOTE-BACKGROUND-DIRTY) only the windows
+whose background is not the plan's are reopened: the others have nothing to
+repaint, and a save that blinked every window was a finding of 2026-10-04.
+A document that changed mode (`C-x C-w' to another extension) needs no
+reopen: its colours are painted, or taken off, where it stands.
 Only from the event loop (HOUSEKEEPING, START), never from a hook: MUI may
 still be inside the window that asked."
   (when (and (mui-editor-theme-dirty editor) (mui-editor-app editor)
@@ -1196,8 +1258,10 @@ still be inside the window that asked."
                  ;; colours are owed to the open that shows it again.
                  (hidden (and window object (not open) (not (mdoc-shown doc)))))
             (when (and object (or open hidden)
-                       (or all (not (eq (text-background-wanted editor doc) painted))))
-              (cond (open
+                       (or all (mdoc-mode-changed doc)
+                           (not (eq (text-background-wanted editor doc) painted))))
+              (cond ((and (not all) (eq (text-background-wanted editor doc) painted)))
+                    (open
                      ;; Where the window is and how big the user made it,
                      ;; read while it is open, and given back to the closed
                      ;; window before it opens: a reopen alone brings the
@@ -1217,8 +1281,7 @@ still be inside the window that asked."
                      (apply-text-background editor data object doc)
                      (when font-changed
                        (mui:set-attrs object m:+muia-font+ (text-font-wanted editor)))))
-              (let ((repaint (cond ((doc-lisp-mode doc) :colour)
-                                   (painted :clear))))
+              (let ((repaint (repaint-wanted doc)))
                 (if open
                     (repaint-text-colours doc repaint)
                     (setf (mdoc-repaint-owed doc) (or repaint (mdoc-repaint-owed doc))))))))
@@ -1231,10 +1294,10 @@ still be inside the window that asked."
     (show-theme-note editor (active-document editor))))
 
 (defun repaint-text-colours (doc what)
-  "DOC's colours after a theme change, WHAT being :COLOUR (a Lisp-mode
-document: the colouring in the theme's pens), :CLEAR (one that left Lisp
-mode with the theme's background, which the colouring no longer runs on:
-the colours it was painted in taken off) or NIL (nothing)."
+  "DOC's colours after a change of theme or mode, WHAT being :COLOUR (a
+Lisp-mode document: the colouring in the theme's pens), :CLEAR (one that
+left Lisp mode, which the colouring no longer runs on: the colours it was
+painted in taken off) or NIL (nothing)."
   (case what
     (:colour (colour-all doc))
     (:clear (clear-text-colours doc))))
@@ -1500,9 +1563,8 @@ the theme otherwise."
         (dolist (doc (live-documents editor))
           (let ((object (mdoc-text doc)))
             (when object
-              (let* ((data (text-instance-data editor object))
-                     (what (cond ((doc-lisp-mode doc) :colour)
-                                 ((text-background-owned-p data) :clear))))
+              (let ((data (text-instance-data editor object))
+                    (what (repaint-wanted doc)))
                 (apply-text-background editor data object doc)
                 (if (assoc (mdoc-window doc) open)
                     (push (cons doc what) colours)
@@ -1549,9 +1611,8 @@ window already up moves there with it, as in SCREEN-SYNC."
     (dolist (each (adjoin doc (live-documents editor)))
       (let ((object (mdoc-text each)))
         (when object
-          (let* ((data (text-instance-data editor object))
-                 (what (cond ((doc-lisp-mode each) :colour)
-                             ((text-background-owned-p data) :clear))))
+          (let ((data (text-instance-data editor object))
+                (what (repaint-wanted each)))
             (apply-text-background editor data object each)
             (cond ((eq each doc))       ; nothing to recolour yet
                   ((assoc (mdoc-window each) open)
@@ -2130,7 +2191,7 @@ this clamp matters."
   "The width of the fixed font's characters, known from Setup on."
   (let ((ri (mui:area-render-info (mdoc-text doc))))
     (if (and ri (not (ffi:null-pointer-p ri)))
-        (ffi:peek-u16 (mui:area-font (mdoc-text doc)) +tf-xsize-offset+)
+        (ffi:peek-u16 (drawn-font (mdoc-text doc)) +tf-xsize-offset+)
         0)))
 
 (defun hscroll-into-view (doc)
@@ -2369,10 +2430,9 @@ presentation, not content, so the flag is put back afterwards."
 
 (defun clear-text-colours (doc)
   "Every line of DOC back to the class's own text pen and no token colours:
-SetBlock's value 0, which DOC-COLOUR cannot say -- its NIL is the theme's
-text pen.  For a document that left Lisp mode while it was painted in the
-theme's colours: the colouring no longer runs on it, and the theme's light
-text would stay on the standard background."
+SetBlock's value 0, which DOC-COLOUR cannot say -- its NIL is a pen of the
+theme's, released with it.  For a document that left Lisp mode: the
+colouring no longer runs on it."
   (let ((text (doc-text doc 0 (doc-end doc)))
         (y 0))
     (with-quiet-display (doc)
@@ -3705,7 +3765,7 @@ it from running under the vertical one."
                +tea-export-hook+ +tev-export-hook-nostyle+
                +tea-import-hook+ +tev-import-hook-plain+
                ;; The theme's background (theme.lisp), when it paints one
-               (text-creation-tags editor (doc-lisp-mode doc)))
+               (text-creation-tags editor))
         (mdoc-slider doc) (mui:new-object :scrollbar)
         ;; Lines never wrap, so a long line runs off the right edge: a
         ;; horizontal bar makes it reachable with the mouse, on a class
@@ -3736,7 +3796,7 @@ it from running under the vertical one."
   ;; The object holds the theme's background if it was created with it
   ;; (TEXT-CREATION-TAGS): recorded, so that a plan the first Setup corrects
   ;; -- a screen shallower than the default public one -- takes it away again.
-  (when (text-creation-background-p editor (doc-lisp-mode doc))
+  (when (text-creation-background-p editor)
     (ffi:poke-u32 (text-instance-data editor (mdoc-text doc)) 1 +text-own-bg-offset+))
   ;; Register the objects before any method can run on them.
   (setf (gethash (object-address (mdoc-text doc)) (mui-editor-objects editor)) doc
@@ -4161,7 +4221,8 @@ function: an image is saved before it runs and restores into it."
                  (mui-editor-cursor-buf editor) (mui:pool-alloc +pen-spec-size+)
                  (mui-editor-marked-buf editor) (mui:pool-alloc +pen-spec-size+)
                  (mui-editor-fg-buf editor) (mui:pool-alloc +pen-spec-size+)
-                 (mui-editor-cursor-width-buf editor) (mui:pool-alloc 4))
+                 (mui-editor-cursor-width-buf editor) (mui:pool-alloc 4)
+                 (mui-editor-font-item-buf editor) (mui:pool-alloc +font-item-size+))
            (create-classes editor)
            (install-hooks editor)
            ;; The menu strip goes in at creation (MUIA_Application_Menustrip

@@ -334,7 +334,7 @@ nothing: a frontend that cannot hide shows every perspective's windows.")
 (defgeneric doc-lisp-mode-changed (doc)
   (:documentation "DOC's Lisp mode was switched on or off (SET-LISP-MODE):
 a frontend whose text colours are Lisp mode's -- the MUI one paints the
-theme's text and background on a Lisp-mode document only -- follows.")
+token colours on a Lisp-mode document only -- follows.")
   (:method ((doc document))
     nil))
 

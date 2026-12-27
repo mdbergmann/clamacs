@@ -219,14 +219,16 @@ decide is settled before the first window from the default public
 screen's depth and checked at every Setup (`theme-plan`,
 `GetBitMapAttr`); a dark theme on a screen of 16 colours or fewer keeps
 its token colours only (`theme-text-pens-p`, pure, host-tested) and says
-so once in the echo area; the background and text pen go on Lisp-mode
-documents only (`doc-lisp-mode-changed` follows a `C-x C-w` across the
-line), and with them the cursor and the selection since 2026-09-30 (the
+so once in the echo area; the background goes on EVERY document since
+2026-12-27 (Lisp-mode ones only before, which left `S:.clamacsrc` in MUI's
+colours; `doc-lisp-mode-changed` repaints the token colours of the one
+document, no reopen), and with it the cursor, the text colour and the
+selection (the
 class asks its object `MUIM_GetConfigItem` for its prefs at Setup;
 `text-get-config-item` answers the theme's `:cursor` / `:selection` pen
 specs on an object holding the theme's background -- the class's default
-cursor is MUI's shine pen, white on Light's white), the rest -- chrome,
-plain buffers -- staying the user's MUI prefs; and **a switch closes and
+cursor is MUI's shine pen, white on Light's white), the chrome
+staying the user's MUI prefs; and **a switch closes and
 reopens the document windows** (`theme-repaint`, from the loop's
 housekeeping, never from a hook), because on MUI 3.8 a
 `MUIA_Background` set on a set-up object does not repaint it and a
@@ -303,7 +305,14 @@ object with `MUIA_Font MUIV_Font_Fixed` (the class takes a font as its
 own only when the tag is among the CREATION tags), learns MUI's fixed
 font's name and height at the first Setup, opens it at the wanted height
 with diskfont and sets it on the closed objects inside `theme-repaint`
--- the one reopen path -- closing the previous font after.  MUI's own
+-- the one reopen path -- closing the previous font after.  **A
+TextEditor.mcc before 15.55 ignores `MUIA_Font`** (upstream a4bfeda6b;
+the Vampire has 15.50, the emulator 15.56, so the setting did nothing for
+the user and passed every gate): the same font is answered as the class's
+fixed-font prefs item too (`text-font-item`), and what the class draws
+with is `drawn-font`, never `_font()`.  `WORKBENCH=<clone with an older
+class>` on both FS-UAE scripts is the check; run it after touching the
+fonts.  MUI's own
 per-application settings window (`MUIM_Application_OpenConfigWindow`)
 was tried the same day and taken out again: the TextEditor page's font
 did not reach the text area for the user, and the window offers far more

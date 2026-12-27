@@ -447,22 +447,18 @@ Done 2026-09-26.  What T3 settled beyond the text above:
   the event loop's housekeeping (and once in `start`, for a theme a start
   hook picked), never from the hook that asked -- MUI may still be inside
   the window.
-- **The text pen and the background go on Lisp-mode documents only.**
-  The colouring, which paints plain text with the text pen, runs only
-  there; a `*description*` or a `.txt` buffer would show the class's own
-  text colour on the theme's background.  So those keep the class's own
-  colours, like the chrome, and a mode change (`C-x C-w` to another
-  extension) is followed by the new generic `doc-lisp-mode-changed`,
-  which `set-lisp-mode` calls and which marks the editor for the same
-  repaint.  An object that had the theme's background and loses it (a
-  switch to a dark theme on a shallow screen, a mode change) gets
-  `MUII_TextBack`, the standard text background -- the class's
-  configured one cannot be read back.  A document that left Lisp mode
-  with the theme's background is also cleared of the colours it was
-  painted in (`clear-text-colours`, `SetBlock` value 0 over every line:
-  `doc-colour`'s NIL is the theme's text pen, and `colour-all` no longer
-  runs on it), else the theme's light text would stay on the standard
-  background.
+- **The background goes on every document** (since 2026-12-27; Lisp-mode
+  ones only before).  The rule was made when the colouring was the one way
+  to the theme's text colour; since `text-get-config-item` answers the
+  class's text colour with the theme's, a `.txt` or a `*description*`
+  buffer is drawn right by the class itself, and a plain file in MUI's
+  colours looked like a theme that was reset.  A mode change (`C-x C-w` to
+  another extension) is followed by the generic `doc-lisp-mode-changed`:
+  the next repaint paints that document's token colours, or takes them off
+  (`clear-text-colours`, `SetBlock` value 0 over every line), in the open
+  window.  An object that loses the theme's background (a switch to a dark
+  theme on a shallow screen) gets `MUII_TextBack`, the standard text
+  background -- the class's configured one cannot be read back.
 - **The object's background is on record from its creation**:
   `build-window` sets the object's owned flag when `text-creation-tags`
   gave it the theme's background.  A first Setup that finds a shallower

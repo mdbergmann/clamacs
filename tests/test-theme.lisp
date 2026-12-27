@@ -974,7 +974,7 @@ THUNK's value."
 
 ;;; --- the mode hook the MUI frontend follows ---------------------------------------
 ;;;
-;;; The background follows a document's Lisp mode (`doc-lisp-mode-changed',
+;;; The token colours follow a document's Lisp mode (`doc-lisp-mode-changed',
 ;;; frontend-mui.lisp marks the editor for a repaint on it), so SET-LISP-MODE
 ;;; must call it once on a real change and never on a repeat.  The fake
 ;;; frontend has no method of its own: a document class here counts the calls.

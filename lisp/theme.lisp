@@ -660,8 +660,7 @@ has no minimap; there the command only records the choice."
 ;;; nil)' -- all ending in BLOCK-CURSOR, which tells the frontend
 ;;; (EDITOR-APPLY-CURSOR-STYLE) and writes the form into the init file
 ;;; as LOAD-THEME writes its own.  The shape is the editor's, not the
-;;; theme's: it goes on every text object, a plain buffer's and the
-;;; REPL's too, where the theme's colours stay on Lisp-mode documents.
+;;; theme's: it holds whatever theme is picked.
 
 (defvar *block-cursor* t
   "Whether the cursor is a block the width of a character (T) or a bar.")

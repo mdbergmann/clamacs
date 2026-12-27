@@ -116,6 +116,12 @@ by a file's path and its mtime) and every setting at its default."
     (is-equal *editor-screen* "Workbench")
     (is-equal (fake-last-message doc) "No public screen named Nowhere")))
 
+(deftest a-font-is-spelled-the-class-prefs-way
+  ;; What a TextEditor.mcc before 15.55 is given its font as
+  (is-equal (font-item-text "XCourier.font" 13) "XCourier/13")
+  (is-equal (font-item-text "topaz" 8) "topaz/8")
+  (is-equal (font-item-text "Topaz.FONT" 11) "Topaz/11"))
+
 (deftest the-own-screens-mode-and-font-come-from-the-requesters
   (with-screen-state (doc editor "screen-asl-rc")
     ;; Cancelled: nothing

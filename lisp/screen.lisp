@@ -162,6 +162,12 @@ the host, or NIL for the frontend's own.  Its size is FONT-SIZE's."
         name
         (concatenate 'string name ".font"))))
 
+(defun font-item-text (name size)
+  "The font NAME at SIZE as TextEditor.mcc's prefs spell it: `XCourier/13', the
+name without its `.font', which that class adds."
+  (let ((name (font-file-name name)))
+    (format nil "~A/~D" (subseq name 0 (- (length name) 5)) size)))
+
 (defun fit-window (left top width height screen-width screen-height)
   "A window's place on a screen of another size: four values, no larger
 than the screen and wholly on it."

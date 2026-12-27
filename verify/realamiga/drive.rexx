@@ -516,7 +516,40 @@ IF POS('not a fixed-width font', RESULT) > 0 THEN
     SAY 'OK a proportional editor font is refused'
 ELSE
     SAY 'FAIL after a proportional editor font the echo area says' RESULT
-'EVAL (clamacs::editor-font nil :save nil)'
+/* The font the class itself says it draws with: a TextEditor.mcc before
+** 15.55 ignores MUIA_Font and must be given the font as its prefs item. */
+'EVAL (progn (clamacs::editor-font "topaz.font" :save nil) (clamacs::font-size 11 :save nil))'
+'STATUS'
+'EVAL (let ((doc (clamacs::active-document clamacs::*editor*))) (format nil "~A/~A" (clamacs::text-font-name-shown doc) (clamacs::text-font-size-shown doc)))'
+IF POS('topaz.font/11', RESULT) > 0 THEN
+    SAY 'OK the text area draws in the font picked, topaz 11'
+ELSE
+    SAY 'FAIL after picking topaz 11 the text area draws in' RESULT
+'EVAL (progn (clamacs::editor-font nil :save nil) (clamacs::font-size nil :save nil))'
+'STATUS'
+'EVAL (let ((doc (clamacs::active-document clamacs::*editor*))) (equal (list (clamacs::text-font-name-shown doc) (clamacs::text-font-size-shown doc)) (list (clamacs::mui-editor-font-name clamacs::*editor*) (clamacs::mui-editor-font-default-size clamacs::*editor*))))'
+IF RESULT = 'T' THEN
+    SAY 'OK the default editor font is back'
+ELSE
+    SAY 'FAIL the default editor font did not come back:' RESULT
+/* A file that is not Lisp has the theme as well, and a change of mode
+** paints or clears its colours without another window. */
+'OPEN FILE S:Startup-Sequence'
+'EVAL (let ((doc (clamacs::active-document clamacs::*editor*))) (list (clamacs::doc-lisp-mode doc) (clamacs::text-background-owned-p (clamacs::text-instance-data clamacs::*editor* (clamacs::mdoc-text doc)))))'
+IF POS('(NIL T)', RESULT) > 0 THEN
+    SAY 'OK a plain file is shown in the theme'
+ELSE
+    SAY 'FAIL a plain file (lisp-mode themed) gave' RESULT
+'EVAL (progn (clamacs::set-lisp-mode (clamacs::active-document clamacs::*editor*) t) "lisp")'
+'STATUS'
+'EVAL (progn (clamacs::set-lisp-mode (clamacs::active-document clamacs::*editor*) nil) "plain")'
+'STATUS'
+'EVAL (let ((doc (clamacs::active-document clamacs::*editor*))) (list (clamacs::mdoc-mode-changed doc) (clamacs::window-open-p (clamacs::mdoc-window doc)) (clamacs::doc-modified-p doc)))'
+IF POS('(NIL T NIL)', RESULT) > 0 THEN
+    SAY 'OK the colours followed the mode, the buffer unmodified'
+ELSE
+    SAY 'FAIL after the mode changes (owed open modified) gave' RESULT
+'EVAL kill-buffer'
 'EVAL (clamacs::read-file-text "T:clamacs-drive-rc")'
 IF POS('(editor-screen :own)', RESULT) > 0 THEN
     SAY 'OK the pick wrote (editor-screen :own)'

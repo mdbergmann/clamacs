@@ -26,6 +26,9 @@
 # -- the raw OS names the editor never used -- fails a leg here.  The
 # verdict also wants the shed report and the saved image.
 #
+# WORKBENCH=<drawer> boots that copy of the Workbench, one with another
+# TextEditor.mcc for instance (run-lisp-editor.sh says more).
+#
 # Result: build/amiga/clamacs-test.log, build/amiga/amilisp.log (the
 # target's output), build/amiga/lisp-drive-editor.log (the editor's own).
 set -u
@@ -46,6 +49,12 @@ STALL_TIMEOUT="${STALL_TIMEOUT:-600}"
 HARD_TIMEOUT="${HARD_TIMEOUT:-2400}"
 
 [ -f "$CONFIG" ] || { echo "no config $CONFIG"; exit 1; }
+if [ -n "${WORKBENCH:-}" ]; then
+	[ -d "$WORKBENCH" ] || { echo "no Workbench drawer $WORKBENCH"; exit 1; }
+	mkdir -p "$ROOT/build/amiga"
+	sed "s#^hard_drive_0 = .*#hard_drive_0 = $WORKBENCH#" "$CONFIG" > "$ROOT/build/amiga/workbench.fs-uae"
+	CONFIG="$ROOT/build/amiga/workbench.fs-uae"
+fi
 [ -x "$FSUAE" ] || { echo "FS-UAE not found at $FSUAE"; exit 1; }
 [ -f "$SUPER/build/cross/amilisp" ] || { echo "build the runtime first: make -C $SUPER -f Makefile.cross amiga"; exit 1; }
 [ -f "$ROOT/build/cross/sendkey" ] || { echo "sendkey missing: make -C $ROOT -f Makefile.cross amiga"; exit 1; }

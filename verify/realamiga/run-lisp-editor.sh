@@ -56,6 +56,12 @@
 # EDITOR_FONT=<name>, with FONT_SIZE, starts it in that font instead of
 # MUI's fixed one: the marker names the font the text area draws with.
 #
+#
+# WORKBENCH=<drawer> boots that copy of the Workbench instead of the
+# superproject's: a clone (`cp -cR') with an older TextEditor.mcc in
+# System/MUI/Libs/mui/.  Run the font legs with 15.50 as well: a class
+# before 15.55 ignores MUIA_Font, which the emulator's 15.56 cannot show.
+#
 # PERSPECTIVE=1 is the perspectives' MUI leg (specs/clamacs-perspectives.md,
 # P3): before the typing, the start hook makes a second perspective and
 # switches to it -- the file's window must be CLOSED by the loop's
@@ -107,6 +113,12 @@ STALL_TIMEOUT="${STALL_TIMEOUT:-900}"
 HARD_TIMEOUT="${HARD_TIMEOUT:-2400}"
 
 [ -f "$CONFIG" ] || { echo "no config $CONFIG"; exit 1; }
+if [ -n "${WORKBENCH:-}" ]; then
+	[ -d "$WORKBENCH" ] || { echo "no Workbench drawer $WORKBENCH"; exit 1; }
+	mkdir -p "$OUT"
+	sed "s#^hard_drive_0 = .*#hard_drive_0 = $WORKBENCH#" "$CONFIG" > "$OUT/workbench.fs-uae"
+	CONFIG="$OUT/workbench.fs-uae"
+fi
 [ -x "$FSUAE" ] || { echo "FS-UAE not found at $FSUAE"; exit 1; }
 [ -x "$HOST" ] || { echo "build the host runtime first: make -C $SUPER host"; exit 1; }
 [ -f "$SUPER/build/cross/amilisp" ] || { echo "build the runtime first: make -C $SUPER -f Makefile.cross amiga"; exit 1; }
@@ -331,8 +343,7 @@ $SCREEN_SET
                   (clamacs::mui-editor-screen-depth editor)
                   (clamacs::mui-editor-text-pen-p editor)
                   (clamacs::mui-editor-bg-spec editor)
-                  (or (car (clamacs::mui-editor-font-shown editor))
-                      (clamacs::mui-editor-font-name editor))
+                  (clamacs::text-font-name-shown (first (clamacs::live-documents editor)))
                   (clamacs::mui-editor-font-default-size editor)
                   (clamacs::text-font-size-shown (first (clamacs::live-documents editor)))
                   cl-user::*persp*

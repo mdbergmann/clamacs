@@ -42,6 +42,13 @@
   (dolist (path '("a.txt" "lisp" "a.lispx" "a.LISP" "README" "a.lisp/b"))
     (is (not (lisp-path-p path)))))
 
+(deftest lisp-path-p-knows-the-init-files
+  (dolist (path '("S:.clamacsrc" ".clamacsrc" "/home/me/.amilisprc" "S:.ClamacsRC"
+                  "S:.clamigarc"))
+    (is (lisp-path-p path)))
+  (dolist (path '("S:clamacsrc" "S:.clamacsrc.bak" "S:.clamacsrc/x" "S:.bashrc"))
+    (is (not (lisp-path-p path)))))
+
 ;;; --- reading and writing ------------------------------------------------------
 
 (deftest file-text-is-utf-8-on-the-host-and-latin-1-on-an-amiga

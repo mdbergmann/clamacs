@@ -366,7 +366,7 @@ your init file included.  The tables below are that listing, grouped.
 ### Lisp mode
 
 These keys are active in a Lisp buffer (`.lisp`, `.lsp`, `.cl`, `.asd`,
-and every unnamed buffer) and in the REPL window.
+the init files and every unnamed buffer) and in the REPL window.
 
 | Key | Command | Description |
 |-----|---------|-------------|
@@ -475,9 +475,9 @@ with an Amiga keeps its bytes.  Characters beyond the Basic Multilingual
 Plane (an emoji) are not displayed.
 
 **Lisp mode** (colouring, paren matching, indentation, the Lisp keys)
-follows the file name: `.lisp`, `.lsp`, `.cl` and `.asd` files and
-every unnamed buffer are in Lisp mode; anything else is a plain text
-buffer with the global keys only.
+follows the file name: `.lisp`, `.lsp`, `.cl` and `.asd` files, the init
+files `.clamacsrc` and `.amilisprc`, and every unnamed buffer are in Lisp
+mode; anything else is a plain text buffer with the global keys only.
 
 **Switching.** `C-x b` and `C-x o` go to the next buffer; the
 **Buffers** menu lists every open buffer, the active one ticked, your
